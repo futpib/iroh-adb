@@ -1,0 +1,520 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import 'control.dart';
+import 'ui.dart';
+
+void main() => runApp(const IrohAdbApp());
+
+class IrohAdbApp extends StatelessWidget {
+  const IrohAdbApp({super.key});
+  @override
+  Widget build(BuildContext context) => MaterialApp(
+    title: 'Iroh ADB',
+    debugShowCheckedModeBanner: false,
+    theme: appTheme(Brightness.light),
+    darkTheme: appTheme(Brightness.dark),
+    themeMode: ThemeMode.dark,
+    home: const DevicePage(),
+  );
+}
+
+class DevicePage extends StatefulWidget {
+  const DevicePage({super.key});
+  @override
+  State<DevicePage> createState() => _DevicePageState();
+}
+
+class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
+  final control = Control();
+  Map<String, dynamic>? state;
+  String? error;
+  Timer? timer;
+  bool busy = false;
+  bool polling = false;
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    refresh();
+    timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
+  }
+
+  @override
+  void dispose() {
+    timer?.cancel();
+    WidgetsBinding.instance.removeObserver(this);
+    super.dispose();
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
+    if (lifecycle == AppLifecycleState.resumed) refresh();
+  }
+
+  Future<void> refresh() async {
+    if (polling || busy) return;
+    polling = true;
+    try {
+      final value = await control.snapshot();
+      if (mounted) {
+        setState(() {
+          state = value;
+        });
+      }
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          error = failure.toString();
+        });
+      }
+    } finally {
+      polling = false;
+    }
+  }
+
+  Future<void> save(Map<String, dynamic> changes) async {
+    if (state == null || busy) return;
+    setState(() {
+      busy = true;
+      error = null;
+    });
+    try {
+      final value = await control.save({...state!, ...changes});
+      if (mounted) {
+        setState(() {
+          state = value;
+        });
+      }
+    } catch (failure) {
+      if (mounted) {
+        setState(() {
+          error = failure is PlatformException
+              ? failure.message
+              : failure.toString();
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          busy = false;
+        });
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> get peers => (state?['peers'] as List? ?? [])
+      .map((p) => Map<String, dynamic>.from(p))
+      .toList();
+
+  Future<void> addPeer() async {
+    var name = '';
+    var id = '';
+    final form = GlobalKey<FormState>();
+    final value = await showDialog<Map<String, dynamic>>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Trust a computer'),
+        content: Form(
+          key: form,
+          child: SizedBox(
+            width: 400,
+            child: SingleChildScrollView(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text('On your computer, run:'),
+                  const SizedBox(height: 8),
+                  const SelectableText('iroh-adb identity', style: mono),
+                  const SizedBox(height: 20),
+                  TextFormField(
+                    onChanged: (value) => name = value,
+                    decoration: const InputDecoration(labelText: 'Name'),
+                    validator: (value) => value == null || value.trim().isEmpty
+                        ? 'Enter a name'
+                        : null,
+                  ),
+                  const SizedBox(height: 12),
+                  TextFormField(
+                    onChanged: (value) => id = value,
+                    minLines: 2,
+                    maxLines: 3,
+                    autocorrect: false,
+                    decoration: const InputDecoration(labelText: 'Computer ID'),
+                    validator: (value) {
+                      final key = value?.trim().toLowerCase() ?? '';
+                      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(key)) {
+                        return 'Enter the full 64-character ID';
+                      }
+                      if (peers.any((peer) => peer['id'] == key)) {
+                        return 'This computer is already trusted';
+                      }
+                      return null;
+                    },
+                  ),
+                  const SizedBox(height: 12),
+                  const Text(
+                    'Only trusted computers can open this tunnel. Android also checks their ADB authorization.',
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(context, {
+                  'name': name.trim(),
+                  'id': id.trim().toLowerCase(),
+                });
+              }
+            },
+            child: const Text('Trust'),
+          ),
+        ],
+      ),
+    );
+    if (value != null) {
+      await save({
+        'peers': [...peers, value],
+      });
+    }
+  }
+
+  Future<void> removePeer(Map<String, dynamic> peer) async {
+    final approved = await showDialog<bool>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: Text('Remove ${peer['name']}?'),
+        content: const Text(
+          'The tunnel restarts to close existing connections. This computer will no longer be able to connect.',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context, false),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(context, true),
+            child: const Text('Remove'),
+          ),
+        ],
+      ),
+    );
+    if (approved == true) {
+      final remaining = peers.where((p) => p['id'] != peer['id']).toList();
+      await save({'peers': remaining, if (remaining.isEmpty) 'enabled': false});
+    }
+  }
+
+  Future<void> editPort() async {
+    var value = '${state!['port']}';
+    final form = GlobalKey<FormState>();
+    final port = await showDialog<int>(
+      context: context,
+      builder: (context) => AlertDialog(
+        title: const Text('Phone ADB port'),
+        content: Form(
+          key: form,
+          child: TextFormField(
+            initialValue: value,
+            onChanged: (text) => value = text,
+            keyboardType: TextInputType.number,
+            decoration: const InputDecoration(labelText: 'Port'),
+            validator: (text) {
+              final value = int.tryParse(text ?? '');
+              return value == null || value < 1 || value > 65535
+                  ? 'Enter a port from 1 to 65535'
+                  : null;
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(context),
+            child: const Text('Cancel'),
+          ),
+          FilledButton(
+            onPressed: () {
+              if (form.currentState!.validate()) {
+                Navigator.pop(context, int.parse(value));
+              }
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+    if (port != null) await save({'port': port});
+  }
+
+  Future<void> copy(String value) async {
+    await Clipboard.setData(ClipboardData(text: value));
+    if (mounted) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(const SnackBar(content: Text('Copied')));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final data = state;
+    return Scaffold(
+      appBar: AppBar(
+        title: const Text('Iroh ADB'),
+        actions: [
+          IconButton(
+            onPressed: refresh,
+            tooltip: 'Refresh',
+            icon: const Icon(Icons.refresh),
+          ),
+        ],
+      ),
+      body: data == null
+          ? Center(
+              child: error == null
+                  ? const CircularProgressIndicator()
+                  : Padding(
+                      padding: const EdgeInsets.all(24),
+                      child: SelectableText(error!),
+                    ),
+            )
+          : RefreshIndicator(
+              onRefresh: refresh,
+              child: ListView(
+                padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
+                children: content(data),
+              ),
+            ),
+    );
+  }
+
+  List<Widget> content(Map<String, dynamic> data) {
+    final enabled = data['enabled'] == true;
+    final running = data['running'] == true;
+    final ready = data['adbReady'] == true;
+    final connected = data['relayReady'] == true;
+    final id = data['deviceId'] as String? ?? '';
+    final message = !enabled
+        ? 'Remote access is off'
+        : !running
+        ? 'Starting remote access'
+        : data['network'] == 'Offline'
+        ? 'Waiting for a network'
+        : !ready
+        ? 'Waiting for ADB'
+        : !connected
+        ? 'Connecting to Iroh'
+        : 'Ready for connections';
+    return [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Icon(
+                    ready && connected
+                        ? Icons.cloud_done_outlined
+                        : Icons.cloud_outlined,
+                    size: 28,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      message,
+                      style: Theme.of(context).textTheme.titleLarge,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                '${data['network'] ?? 'Offline'} · ${data['active'] ?? 0} active connections',
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton.icon(
+                  onPressed: busy || (!enabled && peers.isEmpty)
+                      ? null
+                      : () => save({'enabled': !enabled}),
+                  icon: Icon(enabled ? Icons.stop : Icons.play_arrow),
+                  label: Text(
+                    enabled ? 'Stop remote access' : 'Start remote access',
+                  ),
+                ),
+              ),
+              if (peers.isEmpty)
+                const Padding(
+                  padding: EdgeInsets.only(top: 12),
+                  child: Text('Add a trusted computer to get started.'),
+                ),
+            ],
+          ),
+        ),
+      ),
+      if (error != null || (data['error'] as String? ?? '').isNotEmpty)
+        Card(
+          color: Theme.of(context).colorScheme.errorContainer,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: SelectableText(error ?? data['error'] as String),
+          ),
+        ),
+      const SectionHeading('This device'),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                'The same ID on Wi-Fi, mobile data, and after reboot.',
+              ),
+              const SizedBox(height: 12),
+              SelectableText(id, style: mono),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => copy(id),
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy ID'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+      SectionHeading(
+        'Trusted computers',
+        trailing: IconButton(
+          onPressed: busy ? null : addPeer,
+          tooltip: 'Add computer',
+          icon: const Icon(Icons.add),
+        ),
+      ),
+      if (peers.isEmpty)
+        const Card(
+          child: ListTile(
+            leading: Icon(Icons.computer),
+            title: Text('No trusted computers'),
+            subtitle: Text('Access is denied until you add a computer.'),
+          ),
+        ),
+      for (final peer in peers)
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.computer),
+            title: Text(peer['name']),
+            subtitle: Text(
+              peer['id'],
+              style: mono,
+              maxLines: 2,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: IconButton(
+              onPressed: busy ? null : () => removePeer(peer),
+              tooltip: 'Remove computer',
+              icon: const Icon(Icons.close),
+            ),
+          ),
+        ),
+      const SectionHeading('Keep available'),
+      Card(
+        child: Column(
+          children: [
+            SwitchListTile(
+              title: const Text('Start after reboot'),
+              subtitle: const Text(
+                'Resume the Iroh service before the first unlock.',
+              ),
+              value: data['boot'] == true,
+              onChanged: busy ? null : (value) => save({'boot': value}),
+            ),
+            SwitchListTile(
+              title: const Text('Restore ADB with root'),
+              subtitle: const Text(
+                'Optional. Requires a root manager to restore network ADB after reboot or failure.',
+              ),
+              value: data['root'] == true,
+              onChanged: busy ? null : (value) => save({'root': value}),
+            ),
+            ListTile(
+              title: const Text('Background operation'),
+              subtitle: Text(
+                data['batteryExempt'] == true
+                    ? 'Battery optimization is disabled'
+                    : 'Allow continuous access while the screen is off',
+              ),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: control.batterySettings,
+            ),
+            ListTile(
+              title: const Text('Phone ADB port'),
+              subtitle: Text(
+                'Port ${data['port']} · shares normal network ADB',
+              ),
+              trailing: const Icon(Icons.edit_outlined),
+              onTap: busy ? null : editPort,
+            ),
+          ],
+        ),
+      ),
+      if (!ready)
+        Card(
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                const Text(
+                  'No root needed for the tunnel. Enable network ADB separately; it stays available directly and through Iroh. After reboot, an authorized USB host can restore ADB automatically.',
+                ),
+                const SizedBox(height: 8),
+                TextButton(
+                  onPressed: control.developerSettings,
+                  child: const Text('Open developer settings'),
+                ),
+              ],
+            ),
+          ),
+        ),
+      const SectionHeading('Connect from your computer'),
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              SelectableText('iroh-adb connect $id', style: mono),
+              const SizedBox(height: 12),
+              const Text(
+                'The desktop companion reconnects ADB after outages. Add --usb-serial PHONE_SERIAL for non-root recovery after reboot while attached to an authorized USB host. A long interruption may end an active shell.',
+              ),
+              Align(
+                alignment: Alignment.centerRight,
+                child: TextButton.icon(
+                  onPressed: () => copy('iroh-adb connect $id'),
+                  icon: const Icon(Icons.copy, size: 18),
+                  label: const Text('Copy command'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ];
+  }
+}

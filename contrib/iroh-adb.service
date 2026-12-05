@@ -1,0 +1,13 @@
+[Unit]
+Description=Keep Android ADB reachable through Iroh
+StartLimitIntervalSec=0
+
+[Service]
+Environment=PATH=%h/Android/Sdk/platform-tools:%h/.local/bin:/usr/local/bin:/usr/bin
+EnvironmentFile=%h/.config/iroh-adb/client.env
+ExecStart=%h/.local/bin/iroh-adb connect ${IROH_DEVICE_ID} $IROH_ADB_OPTIONS
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=default.target

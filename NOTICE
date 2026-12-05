@@ -1,0 +1,5 @@
+Iroh ADB follows the Flutter, Rust, Android integration, and Material 3 UI
+patterns in futpib/iroh-ssh-android and futpib/zondd. The Material theme in
+lib/ui.dart is adapted from zondd/android-app/lib/ui.dart.
+
+This project is licensed under GPL-3.0-or-later.

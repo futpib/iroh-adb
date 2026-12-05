@@ -1,0 +1,190 @@
+# Iroh ADB
+
+Reach an Android phone by a persistent public key, across Wi-Fi, mobile data,
+Ethernet, and network outages. The phone runs an Iroh endpoint; the desktop
+companion exposes a local TCP port and reconnects ordinary ADB after failures.
+
+The Android app uses Flutter and Material 3, a Kotlin foreground service, and a
+Rust transport, following the patterns in `iroh-ssh-android` and `zondd`.
+
+## Connect
+
+1. Build the desktop companion with `cargo build --release --bin iroh-adb`.
+2. Run `target/release/iroh-adb identity` and add that public ID under **Trusted
+   computers** in the Android app.
+3. Enable network ADB on the phone, then select **Start remote access**.
+4. Copy the phone's connection command and run it on the computer:
+
+   ```sh
+   iroh-adb connect PHONE_DEVICE_ID
+   adb -s 127.0.0.1:5556 shell
+   ```
+
+The companion defaults to local port 5556 and ADB server port 5037. Use
+`--listen 127.0.0.1:PORT` or `--adb-server-port PORT` to change them.
+`--no-auto-adb` leaves ADB connection management to the caller.
+
+Use `iroh-adb probe PHONE_DEVICE_ID` to check authenticated Iroh reachability
+without requiring a running ADB listener. A successful probe establishes the
+network path and trusted-peer check, not ADB shell access.
+
+Each endpoint has a persistent key. The computer stores its key in
+`$XDG_CONFIG_HOME/iroh-adb`, or `~/.config/iroh-adb`, with mode 0600. The phone
+stores its key in private device-protected storage so it is available before
+first unlock. Android backup is disabled. Treat those private keys as
+credentials; only share the public IDs displayed by the app and CLI.
+
+## ADB setup and reboot behavior
+
+The app runs without root. Enable Android's network ADB through an already
+authorized USB connection, or reuse an existing TCP listener. Ordinary network
+ADB and Iroh work simultaneously: the app connects to the same listener locally
+and does not change its bindings or disable USB or wireless debugging. Android's
+normal ADB host authorization still applies.
+
+Connect USB and run:
+
+```sh
+ADB_SERVER_PORT=5037 scripts/setup-adb.sh PHONE_SERIAL
+```
+
+The script keeps an existing listener unchanged. Otherwise, it runs
+`adb tcpip 5555`, which enables standard authenticated network ADB for the
+current boot without root. Select the matching port in the app if your existing
+listener uses another port. To disable this TCP listener later, run `adb usb`.
+
+For unattended **non-root** reboots while attached to an authorized USB host,
+run the desktop companion with the phone's USB serial:
+
+```sh
+iroh-adb connect PHONE_DEVICE_ID --usb-serial PHONE_USB_SERIAL
+```
+
+The companion checks that specific USB device every five seconds and enables
+TCP ADB when it is missing. It preserves existing listeners and works across
+USB disconnection/reconnection. ADB traffic still travels through Iroh, so
+unplugging USB does not end remote access. The host must have already been
+authorized by Android and must remain running. Use `--usb-adb-port PORT` if the
+app uses a port other than 5555. Stop this recovery mode before deliberately
+disabling TCP ADB with `adb usb`.
+
+After reboot without an authorized USB recovery host, Iroh starts automatically,
+but a regular Android app cannot
+enable a missing ADB TCP listener by itself. If the ROM does not restore
+network ADB, repeat USB setup. Android's paired Wireless debugging uses a
+separate TLS listener and depends on Wi-Fi; it does not provide this app's
+unattended cellular-only reboot recovery. This version uses the standard
+`adb tcpip` listener, and leaves existing paired Wireless debugging untouched.
+
+For unattended phone reboots, the app's **Restore ADB with root** option
+requires a working `su` root manager and a persistent grant to this app. It
+restores the TCP listener when missing, with a one-minute retry cooldown.
+It is disabled by default, leaves existing address bindings unchanged, and
+does not restart a healthy listener. LineageOS's **Rooted debugging** alone gives root to ADB, not to
+Android apps, and therefore does not satisfy this requirement.
+
+**Start after reboot** resumes an enabled tunnel through Android Direct Boot.
+It does not remove a SIM PIN or unlock credential-encrypted user files. Grant
+the app its requested battery-optimization exemption for unattended use.
+An explicit Android force-stop remains an intentional stop and requires
+opening the app again.
+
+## Run the companion continuously on Linux
+
+Build the release CLI, then install the supplied user service:
+
+```sh
+install -Dm755 target/release/iroh-adb ~/.local/bin/iroh-adb
+install -Dm644 contrib/iroh-adb.service ~/.config/systemd/user/iroh-adb.service
+mkdir -p ~/.config/iroh-adb
+```
+
+Create `~/.config/iroh-adb/client.env` with your public phone ID and options:
+
+```ini
+IROH_DEVICE_ID=PHONE_DEVICE_ID
+IROH_ADB_OPTIONS="--usb-serial PHONE_USB_SERIAL"
+```
+
+Omit the USB option if this host is remote. Add `--adb-server-port PORT` if you
+use a separate ADB server. The service includes the usual Android SDK location
+in `PATH`; adjust it if your `adb` is installed elsewhere. Then run:
+
+```sh
+systemctl --user daemon-reload
+systemctl --user enable --now iroh-adb.service
+journalctl --user -u iroh-adb.service
+```
+
+The service restarts the companion if it exits. User services start at login;
+enable user lingering separately if this host must recover before login.
+
+## Network recovery
+
+The Kotlin service watches Android's default network, link properties, and
+network capabilities, and debounces these events into Iroh's
+`Endpoint::network_change()`. It does not pin the process to a Wi-Fi network
+or recreate its identity on handoff. Iroh provides encrypted direct paths and
+relay fallback. The notification distinguishes missing network, missing ADB,
+and relay connectivity.
+
+The foreground service holds a partial wake lock while enabled, restarts via
+`START_STICKY` after ordinary process loss, and uses device-protected state for
+locked boot. It supervises endpoint startup and the optional root ADB helper.
+The desktop checks ADB every five seconds, clears its own stale offline
+transport, and allows each connection attempt up to 30 seconds before retrying.
+It leaves unauthorized connections waiting for Android's confirmation and
+does not disconnect unrelated ADB devices. An active shell may survive a short handoff; a long outage or
+phone reboot can end it. New ADB transports are recreated automatically when
+the phone and its ADB listener return.
+
+The service remains reachable through any network that permits Iroh's direct
+or relay traffic. When the phone has no usable network, remote recovery is
+impossible: tethering and modem recovery must run locally on the phone. This
+application currently provides remote ADB, not the cellular/tethering watchdog.
+
+## Access control
+
+Only explicitly trusted Iroh peer identities can reach the phone's local ADB
+socket. An empty list fails closed. Revoking a computer restarts the server,
+closing existing tunnels. ADB's own host authorization remains enabled.
+The desktop companion listens on loopback only; the phone keeps its normal
+network ADB listener available. Iroh's trusted-peer list governs the Iroh path,
+while direct network ADB continues to use Android's host authorization.
+The protocol does not expose a general
+TCP proxy or accept a client-selected destination.
+
+## Build and test
+
+Use Flutter 3.47.5, JDK 17, Rust, `cargo-ndk`, the Android ARM64 Rust target,
+and Android NDK 30.0.16248370. The Gradle build runs the native build script.
+
+```sh
+flutter pub get
+flutter build apk --debug --target-platform android-arm64
+cargo test --workspace
+cargo clippy --workspace --all-targets -- -D warnings
+cargo fmt --all --check
+flutter analyze
+flutter test
+shellcheck scripts/*.sh
+```
+
+For an x86_64 Android build, set `IROH_ADB_ABIS=x86_64` and select
+`--target-platform android-x64`. Native artifacts and APKs are not committed.
+The initial APK uses development signing; configure release signing before
+distributing production releases.
+
+Transport tests cover a real loopback Iroh connection, a 1 MiB payload,
+half-close delivery, and rejection of an untrusted identity before TCP access.
+UI tests check that access cannot start without a peer and malformed IDs
+cannot be saved. These tests do not establish physical phone handoff or reboot
+behavior; those require testing the installed app on the target phone.
+
+## References
+
+- [Iroh](https://github.com/n0-computer/iroh)
+- [Android Direct Boot](https://developer.android.com/privacy-and-security/direct-boot)
+- [ADB listener configuration](https://android.googlesource.com/platform/packages/modules/adb/+/refs/heads/main/daemon/main.cpp)
+
+Licensed under GPL-3.0-or-later. See `LICENSE` and `NOTICE`.
