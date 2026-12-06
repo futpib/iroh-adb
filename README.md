@@ -26,12 +26,33 @@ To track updates in Obtainium, use the badge above or add
 `https://github.com/futpib/iroh-adb` as the app source. No APK filter is needed.
 Downloads become available after the first **Build APK** release is published.
 
-The desktop companion is built separately using the instructions below.
+Install the desktop companion separately using the instructions below.
+
+## Desktop installation
+
+On Arch Linux, install the [`iroh-adb-git`](https://aur.archlinux.org/packages/iroh-adb-git)
+package from the AUR:
+
+```sh
+yay -S iroh-adb-git
+```
+
+The package includes the Linux companion, the ADB setup script, and the systemd
+user service. Install the Android app separately on the phone.
+
+To build the companion from source:
+
+```sh
+cargo build --release --bin iroh-adb
+install -Dm755 target/release/iroh-adb ~/.local/bin/iroh-adb
+```
+
+Ensure `~/.local/bin` is in your `PATH` when using a source installation.
 
 ## Connect
 
-1. Build the desktop companion with `cargo build --release --bin iroh-adb`.
-2. Run `target/release/iroh-adb identity` and add that public ID under **Trusted
+1. [Install the desktop companion](#desktop-installation).
+2. Run `iroh-adb identity` and add that public ID under **Trusted
    computers** in the Android app.
 3. Enable network ADB on the phone, then select **Start remote access**.
 4. Copy the phone's connection command and run it on the computer:
@@ -68,6 +89,9 @@ Connect USB and run:
 ```sh
 ADB_SERVER_PORT=5037 scripts/setup-adb.sh PHONE_SERIAL
 ```
+
+With the AUR package, use `/usr/share/iroh-adb/setup-adb.sh` in place of
+`scripts/setup-adb.sh`.
 
 The script keeps an existing listener unchanged. Otherwise, it runs
 `adb tcpip 5555`, which enables standard authenticated network ADB for the
@@ -126,11 +150,16 @@ opening the app again.
 
 ## Run the companion continuously on Linux
 
-Build the release CLI, then install the supplied user service:
+For a source installation, install the supplied user service:
 
 ```sh
-install -Dm755 target/release/iroh-adb ~/.local/bin/iroh-adb
 install -Dm644 contrib/iroh-adb.service ~/.config/systemd/user/iroh-adb.service
+```
+
+The AUR package already installs the user service. For either installation,
+create its configuration directory:
+
+```sh
 mkdir -p ~/.config/iroh-adb
 ```
 
@@ -142,8 +171,9 @@ IROH_ADB_OPTIONS="--usb-serial PHONE_USB_SERIAL"
 ```
 
 Omit the USB option if this host is remote. Add `--adb-server-port PORT` if you
-use a separate ADB server. The service includes the usual Android SDK location
-in `PATH`; adjust it if your `adb` is installed elsewhere. Then run:
+use a separate ADB server. The source-installed service includes the usual
+Android SDK location in `PATH`; adjust it if your `adb` is installed elsewhere.
+The AUR service uses the packaged `/usr/bin/adb`. Then run:
 
 ```sh
 systemctl --user daemon-reload
