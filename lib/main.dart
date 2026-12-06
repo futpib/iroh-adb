@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'control.dart';
+import 'root_setup.dart';
 import 'ui.dart';
 
 void main() => runApp(const IrohAdbApp());
@@ -34,12 +35,13 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   Timer? timer;
   bool busy = false;
   bool polling = false;
+  bool rootPageOpen = false;
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    refresh();
+    refresh(checkAccess: true);
     timer = Timer.periodic(const Duration(seconds: 3), (_) => refresh());
   }
 
@@ -52,14 +54,20 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState lifecycle) {
-    if (lifecycle == AppLifecycleState.resumed) refresh();
+    if (lifecycle == AppLifecycleState.resumed && !rootPageOpen) {
+      refresh(checkAccess: true);
+    }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({bool checkAccess = false}) async {
     if (polling || busy) return;
     polling = true;
     try {
-      final value = await control.snapshot();
+      var value = await control.snapshot();
+      final access = value['rootAccess'] as Map? ?? {};
+      if (checkAccess && (value['root'] == true || access['pending'] == true)) {
+        value = await control.checkRoot();
+      }
       if (mounted) {
         setState(() {
           state = value;
@@ -109,6 +117,16 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   List<Map<String, dynamic>> get peers => (state?['peers'] as List? ?? [])
       .map((p) => Map<String, dynamic>.from(p))
       .toList();
+
+  Future<void> setupRoot() async {
+    rootPageOpen = true;
+    await Navigator.push<void>(
+      context,
+      MaterialPageRoute(builder: (_) => RootSetupPage(initialState: state!)),
+    );
+    rootPageOpen = false;
+    await refresh();
+  }
 
   Future<void> addPeer() async {
     var name = '';
@@ -303,6 +321,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     final running = data['running'] == true;
     final ready = data['adbReady'] == true;
     final connected = data['relayReady'] == true;
+    final rootAccess = data['rootAccess'] as Map? ?? {};
     final id = data['deviceId'] as String? ?? '';
     final message = !enabled
         ? 'Remote access is off'
@@ -371,6 +390,24 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
           child: Padding(
             padding: const EdgeInsets.all(16),
             child: SelectableText(error ?? data['error'] as String),
+          ),
+        ),
+      if (enabled &&
+          !ready &&
+          (data['root'] == true || rootAccess['pending'] == true) &&
+          [
+            'denied',
+            'unavailable',
+            'timeout',
+            'error',
+          ].contains(rootAccess['status']))
+        Card(
+          child: ListTile(
+            leading: const Icon(Icons.key_outlined),
+            title: const Text('ADB recovery needs attention'),
+            subtitle: Text(rootRecoverySummary(data)),
+            trailing: const Icon(Icons.chevron_right),
+            onTap: busy ? null : setupRoot,
           ),
         ),
       const SectionHeading('This device'),
@@ -443,13 +480,11 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
               value: data['boot'] == true,
               onChanged: busy ? null : (value) => save({'boot': value}),
             ),
-            SwitchListTile(
-              title: const Text('Restore ADB with root'),
-              subtitle: const Text(
-                'Optional. Requires a root manager to restore network ADB after reboot or failure.',
-              ),
-              value: data['root'] == true,
-              onChanged: busy ? null : (value) => save({'root': value}),
+            ListTile(
+              title: const Text('Automatic ADB recovery'),
+              subtitle: Text(rootRecoverySummary(data)),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: busy ? null : setupRoot,
             ),
             ListTile(
               title: const Text('Background operation'),

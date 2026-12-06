@@ -76,12 +76,26 @@ separate TLS listener and depends on Wi-Fi; it does not provide this app's
 unattended cellular-only reboot recovery. This version uses the standard
 `adb tcpip` listener, and leaves existing paired Wireless debugging untouched.
 
-For unattended phone reboots, the app's **Restore ADB with root** option
-requires a working `su` root manager and a persistent grant to this app. It
-restores the TCP listener when missing, with a one-minute retry cooldown.
-It is disabled by default, leaves existing address bindings unchanged, and
-does not restart a healthy listener. LineageOS's **Rooted debugging** alone gives root to ADB, not to
-Android apps, and therefore does not satisfy this requirement.
+For unattended phone reboots without a USB recovery host, open **Automatic ADB
+recovery** under **Keep available**. Iroh ADB requests root and verifies that
+its own process can run a command as UID 0 before enabling recovery. Root
+requests run separately from tunnel health checks and have a 30-second timeout.
+
+On [Magisk 31.1 and later](https://github.com/topjohnwu/Magisk/releases/tag/v31.1),
+access must be granted ahead of time; Magisk no longer shows a request popup.
+Iroh ADB explains the steps and its **Open Magisk** button
+opens the Superuser tab. Tap **Grant Superuser**, find **Iroh ADB**, and allow it.
+Returning to Iroh ADB automatically verifies access and completes setup.
+Unfinished setup survives app process recreation. Other root managers can show
+their usual request dialog, or be opened manually to allow Iroh ADB.
+
+Recovery restores the TCP listener when missing, with a one-minute retry
+cooldown. It is disabled by default, leaves existing address bindings unchanged,
+and does not restart a healthy listener. The app shows denied, missing, or
+timed-out root access separately from tunnel status, and checks again when
+returning to the app. **Turn off recovery** stops the helper without disabling
+normal ADB or revoking the root-manager grant. LineageOS's **Rooted debugging**
+alone gives root to ADB, not to Android apps, and does not satisfy this requirement.
 
 **Start after reboot** resumes an enabled tunnel through Android Direct Boot.
 It does not remove a SIM PIN or unlock credential-encrypted user files. Grant

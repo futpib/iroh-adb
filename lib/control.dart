@@ -12,4 +12,11 @@ class Control {
       );
   Future<void> batterySettings() => channel.invokeMethod('batterySettings');
   Future<void> developerSettings() => channel.invokeMethod('developerSettings');
+  Future<Map<String, dynamic>> checkRoot({bool setup = false}) async =>
+      jsonDecode(
+        await channel.invokeMethod<String>('checkRoot', setup) ?? '{}',
+      );
+  Future<Map<String, dynamic>> disableRoot() async =>
+      jsonDecode(await channel.invokeMethod<String>('disableRoot') ?? '{}');
+  Future<void> openRootManager() => channel.invokeMethod('openRootManager');
 }

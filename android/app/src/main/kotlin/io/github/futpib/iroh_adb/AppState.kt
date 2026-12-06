@@ -38,6 +38,7 @@ object AppState {
         val port = value.getInt("port")
         require(port in 1..65535) { "ADB port must be between 1 and 65535" }
         require(!value.getBoolean("enabled") || peers.length() > 0) { "Add a trusted computer first" }
+        require(!value.getBoolean("root") || prefs(context).getBoolean("root", false) || RootAccess.status == "granted") { "Complete root access setup first" }
         check(prefs(context).edit().putBoolean("enabled", value.getBoolean("enabled"))
             .putBoolean("boot", value.getBoolean("boot")).putBoolean("root", value.getBoolean("root"))
             .putInt("port", port).putString("peers", peers.toString()).commit()) { "Could not save configuration" }
@@ -69,6 +70,7 @@ object AppState {
         }
         result.put("network", network).put("networkChanges", networkChanges)
         result.put("error", error)
+        result.put("rootAccess", RootAccess.snapshot(context))
         result.put("batteryExempt", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
         return result
     }

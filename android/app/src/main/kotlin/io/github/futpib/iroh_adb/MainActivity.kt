@@ -14,7 +14,25 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method == "batterySettings") {
+            if (call.method == "openRootManager") {
+                try {
+                    RootAccess.openManager(this)
+                    result.success(null)
+                } catch (error: Exception) { result.error("root_manager", error.message, null) }
+            } else if (call.method == "checkRoot" || call.method == "disableRoot") {
+                RootAccess.worker.execute {
+                    try {
+                        if (call.method == "disableRoot") RootAccess.disable(this)
+                        else RootAccess.check(this, call.arguments == true)
+                        AppState.worker.execute {
+                            try {
+                                val value = AppState.snapshot(this).toString()
+                                runOnUiThread { result.success(value) }
+                            } catch (error: Exception) { runOnUiThread { result.error("root_access", error.message, null) } }
+                        }
+                    } catch (error: Exception) { runOnUiThread { result.error("root_access", error.message, null) } }
+                }
+            } else if (call.method == "batterySettings") {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
                 result.success(null)
             } else if (call.method == "developerSettings") {

@@ -65,26 +65,17 @@ class TunnelService : Service() {
             }
             if (!state.optBoolean("adbReady") && state.optBoolean("root") && SystemClock.elapsedRealtime() >= rootRetryAt) {
                 rootRetryAt = SystemClock.elapsedRealtime() + 60_000
-                restoreAdb(state.getInt("port"))
+                RootAccess.worker.execute { RootAccess.restore(this, state.getInt("port")) }
             }
             val text = when {
                 state.getString("network") == "Offline" -> "Waiting for a network"
+                !state.optBoolean("adbReady") && state.optBoolean("root") && RootAccess.status == "denied" -> "Allow root access to restore ADB"
                 !state.optBoolean("adbReady") -> "Waiting for ADB"
                 !state.optBoolean("relayReady") -> "Connecting through ${state.getString("network")}"
                 else -> "Available through ${state.getString("network")}"
             }
             getSystemService(NotificationManager::class.java).notify(1, notification(text))
         } catch (error: Exception) { AppState.reportError(error) }
-    }
-
-    private fun restoreAdb(port: Int) {
-        require(port in 1..65535)
-        val command = "setprop service.adb.tcp.port $port && setprop ctl.restart adbd"
-        val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).start()
-        if (!process.waitFor(20, TimeUnit.SECONDS)) { process.destroyForcibly(); error("Root request timed out") }
-        val output = process.inputStream.bufferedReader().readText().take(1000)
-        check(process.exitValue() == 0) { "Could not restore ADB: $output" }
-        AppState.error = ""
     }
 
     private fun notification(text: String): Notification {

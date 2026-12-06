@@ -1,12 +1,13 @@
 # Verification
 
-Tested on 2026-12-05. These results describe the initial implementation, not a
-long-term availability guarantee.
+Tested on 2026-12-05 and 2026-12-06. These results are point-in-time checks,
+not a long-term availability guarantee.
 
 ## Physical phone
 
 Target: POCO F4 / `munch`, Android 16, LineageOS
-`23.2-20261109-NIGHTLY-munch`. Rooted debugging was disabled and `su` was absent.
+`23.2-20261109-NIGHTLY-munch`. During the initial 2026-12-05 checks,
+rooted debugging was disabled and `su` was absent.
 The app's root helper remained disabled. Android ADB authentication remained
 enabled (`ro.adb.secure=1`).
 
@@ -37,16 +38,52 @@ enabled (`ro.adb.secure=1`).
 - The installed Linux user service restarted its release companion after an
   intentional SIGKILL; ADB access returned automatically.
 
-The phone was left with mobile data enabled and Wi-Fi disabled, matching the
-initial network settings. Standard network ADB and the Iroh service remain
-enabled. This computer runs the companion with USB recovery enabled.
+The initial checks left mobile data enabled and Wi-Fi disabled, matching the
+initial network settings, with USB recovery enabled in the desktop companion.
+
+## Root setup on the physical phone (2026-12-06)
+
+Installed release APK 0.1.1 on the same POCO F4 with Magisk 31.1 (31100).
+The actual installed boot partition matched the saved LineageOS boot image
+before patching. Only active `boot_b` was flashed; the original image and
+previous Magisk data were backed up outside this repository. The old LSPosed
+module and Zygisk were disabled. Temporary LineageOS rooted debugging was
+turned off again; ordinary ADB reports UID 2000 and `su -c id` reports UID 0.
+
+- With Iroh ADB's Magisk grant absent, opening **Automatic ADB recovery** in
+  Iroh ADB showed the Magisk instructions and left recovery disabled.
+- **Open Magisk** opened the actual Superuser tab. Returning without granting
+  access automatically checked again and kept setup pending; it did not report
+  success or enable the recovery helper.
+- Following the app's instructions to grant Iroh ADB access and returning to
+  Iroh ADB automatically ran a root command from the app, showed the success
+  screen, and enabled recovery. The pending flag was cleared in device-protected
+  storage. Both the denied and success screens were visually inspected.
+- **Background operation** opened Android's permission dialog, and accepting
+  it changed the app's status to battery optimization disabled.
+- With the desktop companion's `--usb-serial` option removed, `adb usb`
+  deliberately removed TCP ADB. The phone's root helper restored port 5555;
+  a real ADB shell over Iroh returned as UID 2000 after 6.43 seconds. Logcat
+  recorded the app restoring network ADB with root. The listener remained
+  `*:5555`, its address override remained empty, and ADB authentication stayed on.
+- A real reboot requested through Iroh recovered full ADB access over mobile
+  data with the USB recovery helper still disabled. A changed boot ID and
+  `RUNNING_LOCKED` established recovery before the first unlock; the app's log
+  recorded restoring port 5555 with root. Recovery elapsed time was not measured:
+  the initiating `adb reboot` command timed out after the phone disconnected.
+  Subsequent Iroh shell commands returned UID 2000 and `su -c id` returned UID 0.
+
+The phone now has root recovery, boot startup, and the battery exemption enabled.
+Mobile data remains on and Wi-Fi remains off. The desktop companion runs without
+`--usb-serial`, so it cannot mask a failure of phone-side ADB recovery.
 
 ## UI and automated checks
 
 - Android 35 x86_64 emulator using hardware-accelerated native Xorg: rendered
   the app, added a trusted computer through the form, accepted the notification
-  permission, started remote access, and reached the ready state. The physical
-  phone's UI could not be inspected because it remained password-locked.
+  permission, started remote access, and reached the ready state. During those
+  initial checks the physical phone's UI was password-locked; the 0.1.1 setup
+  flow was subsequently inspected on the unlocked physical phone as described above.
 - Five Rust tests passed: persistent identity/corruption handling, fail-closed
   configuration, a real Iroh transport carrying a 1 MiB payload with half-close,
   rejection of untrusted peers before TCP access, and a reachability probe when
@@ -55,6 +92,12 @@ enabled. This computer runs the companion with USB recovery enabled.
   Rust formatting, shellcheck, and systemd unit verification passed.
 - ARM64 and x86_64 development APKs, ARM64 release APK, and release desktop CLI
   built successfully. APKs currently use development signing.
+- For 0.1.1, eight Flutter tests and Flutter analysis passed, and the ARM64
+  release APK built and was installed on the physical phone. The six additional
+  tests cover denied access, returning with and without a grant, missing root,
+  timeout, manager-launch failure, pending setup after process recreation, and
+  revoked access on returning to the main screen. Missing-root, timeout, and
+  older root-manager popup behavior were not exercised on this rooted phone.
 
 ## Limits
 
@@ -63,7 +106,8 @@ enabled. This computer runs the companion with USB recovery enabled.
 - Physical cable unplug/replug and an extended unattended soak remain untested.
   Host USB detach simulations did not establish a reliable disconnected state
   and are not counted as passing cable tests.
-- Root recovery is optional and has not been tested on a rooted device.
+- Root recovery is optional; the physical root-manager flow was tested with
+  Magisk 31.1. Other root managers were not physically tested.
 - Paired Wireless debugging/TLS is not the transport used here. Existing
   wireless-debugging settings are preserved.
 - Cellular reconnection and tethering recovery are not implemented by this app.
