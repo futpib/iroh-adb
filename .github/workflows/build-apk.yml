@@ -63,23 +63,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags.txt"
-          python3 - <<'PY'
-          import datetime
-          import os
-          import pathlib
-          import re
-
-          pubspec = pathlib.Path("pubspec.yaml").read_text()
-          codes = [int(re.search(r"^version: .*\+(\d+)\s*$", pubspec, re.M)[1])]
-          tags = pathlib.Path(os.environ["RUNNER_TEMP"], "release-tags.txt").read_text().splitlines()
-          codes.extend(int(match[1]) for tag in tags if (match := re.fullmatch(r".+\+(\d+)", tag)))
-          code = max(codes) + 1
-          if code > 2100000000:
-              raise SystemExit("Android version code limit reached")
-          name = datetime.datetime.now(datetime.timezone.utc).strftime("%y.%m.%d.%H.%M")
-          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
-              output.write(f"name={name}\ncode={code}\ntag={name}+{code}\n")
-          PY
+          scripts/android-version.sh "$RUNNER_TEMP/release-tags.txt" >> "$GITHUB_OUTPUT"
 
       - name: Build signed APK
         env:
