@@ -34,7 +34,7 @@ On Arch Linux, install the [`iroh-adb-git`](https://aur.archlinux.org/packages/i
 package from the AUR:
 
 ```sh
-yay -S iroh-adb-git
+paru -S iroh-adb-git
 ```
 
 The package includes the Linux companion, the ADB setup script, and the systemd
