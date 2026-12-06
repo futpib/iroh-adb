@@ -4,7 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'control.dart';
-import 'ethernet.dart';
+import 'modem.dart';
 import 'root_setup.dart';
 import 'ui.dart';
 
@@ -69,7 +69,8 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       if (checkAccess &&
           (value['root'] == true ||
               access['pending'] == true ||
-              (value['ethernet'] as Map?)?['enabled'] == true)) {
+              (value['ethernet'] as Map?)?['enabled'] == true ||
+              (value['hotspot'] as Map?)?['enabled'] == true)) {
         value = await control.checkRoot();
       }
       if (mounted) {
@@ -477,8 +478,8 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         child: Column(
           children: [
             ListTile(
-              title: const Text('Ethernet modem'),
-              subtitle: Text(ethernetSummary(data['ethernet'] as Map? ?? {})),
+              title: const Text('Modem'),
+              subtitle: Text(modemSummary(data)),
               trailing: const Icon(Icons.chevron_right),
               onTap: busy
                   ? null
@@ -487,7 +488,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
                       await Navigator.push<void>(
                         context,
                         MaterialPageRoute(
-                          builder: (_) => EthernetPage(initialState: data),
+                          builder: (_) => ModemPage(initialState: data),
                         ),
                       );
                       rootPageOpen = false;

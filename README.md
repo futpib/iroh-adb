@@ -206,41 +206,51 @@ the phone and its ADB listener return.
 The service remains reachable through any network that permits Iroh's direct
 or relay traffic. When the phone has no usable network, remote recovery is
 impossible: tethering and modem recovery must run locally on the phone. This
-application includes an optional phone-side Ethernet modem service for that recovery.
+application includes an optional phone-side modem service for that recovery.
 
-## Ethernet modem
+## Modem: Ethernet and hotspot
 
-On Android 16 or later, open **Ethernet modem** under **Keep available** and
-enable **Keep Ethernet internet available**. Automatic recovery requires a
-root grant to Iroh ADB. Android's own tethering settings remain available for
-manual use without granting the app root.
+On Android 16 or later, open **Modem** under **Keep available**. Enable
+**Ethernet**, **Hotspot**, or both. Automatic recovery requires a root grant to
+Iroh ADB; the app opens its root setup screen when access is needed. Android's
+own tethering settings remain available for manual use without granting root.
 
-Connect the dock's host USB-C plug to the phone, a USB-C PD charger to the
-dock's power input, and Ethernet to a router's WAN port or another DHCP client.
-The phone supplies DHCP, DNS, and internet routing through Android's tethering
-service. The app displays external-power status; a connected cable does not
-necessarily mean the dock is powering the phone.
+For Ethernet, connect the dock's host USB-C plug to the phone, its power input
+to a USB-C PD charger, and Ethernet to the router's WAN port. For hotspot,
+connect clients directly or configure a router to join the phone's Wi-Fi as
+its internet uplink. Hotspot defaults to 5 GHz with a generated WPA2 password;
+its settings offer Automatic and 2.4 GHz for other devices or regions. The
+connection QR code includes the network name and password. Changing settings
+while enabled restarts only the hotspot. Android chooses the actual Wi-Fi
+standard; the app reports its observed frequency, standard, and client count.
+Hotspot and Ethernet can coexist where supported by the device.
 
-This mode enables mobile data and keeps phone Wi-Fi off. Its separate foreground
-service checks every 15 seconds, restores missing Ethernet tethering with a
-one-minute retry cooldown, and waits for disconnected adapters to return.
-After two minutes without an Android-validated cellular connection while an
-adapter is attached, it briefly disables and re-enables mobile data. Further
-mobile retries are spaced at least five minutes apart while the service runs.
-Recovery can end active data sessions; coverage and carrier availability still
-determine whether internet access can return.
+One foreground service checks both outputs every 15 seconds, restores missing
+tethering with separate one-minute retry cooldowns, and waits for disconnected
+docks to return. It enables mobile data and disables client Wi-Fi, preventing
+the phone from joining its own downstream network. Hotspot idle shutdown is
+disabled. Android provides DHCP, DNS, and routing for both outputs.
 
-**Start after reboot** applies to both the Iroh and Ethernet services. Ethernet
-mode has its own notification and runs independently of remote ADB. Its settings
-use device-protected storage, and boot/package-replacement receivers resume it.
-Keep the battery-optimization exemption enabled for unattended operation.
-Turning Ethernet mode off stops Ethernet tethering but leaves mobile data on
-and Wi-Fi off. Android force-stop requires opening and enabling the app again.
+After two minutes without Android-validated cellular internet while hotspot
+is enabled or an enabled Ethernet adapter is attached, one shared watchdog
+briefly disables and re-enables mobile data. Further retries are spaced at
+least five minutes apart. Recovery can end active data sessions; coverage and
+carrier availability still determine whether internet access can return.
+Turning off either output leaves the other output and Iroh running. Turning
+both off stops modem recovery, leaving mobile data on and client Wi-Fi off.
 
-The root helper invokes Android's tethering API from the installed APK, with a
-bounded process lifetime; it does not install a Magisk module or edit Android's
-routing/firewall configuration directly. Automatic mode currently requires
-Android 16 because the app observes tethered interfaces through its public API.
+**Start after reboot** applies to both Iroh and modem recovery. Settings use
+device-protected storage; boot receivers resume enabled services when this
+option is on. Package updates resume enabled services regardless of that
+option. Keep the battery-optimization exemption enabled for unattended use.
+Android force-stop requires opening and enabling the app again. The battery
+card reports charge and temperature; charging control can pause charging even
+with external power connected. The app does not override charging limits.
+
+The bounded root helper invokes Android's tethering and Wi-Fi APIs from the
+installed APK. Hotspot credentials pass over standard input, never shell
+arguments. It does not install a Magisk module or edit routing/firewall rules.
+Automatic mode requires Android 16 for public tethered-interface observation.
 
 ## Access control
 

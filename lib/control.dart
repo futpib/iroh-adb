@@ -19,8 +19,18 @@ class Control {
   Future<Map<String, dynamic>> disableRoot() async =>
       jsonDecode(await channel.invokeMethod<String>('disableRoot') ?? '{}');
   Future<void> openRootManager() => channel.invokeMethod('openRootManager');
-  Future<Map<String, dynamic>> setEthernet(bool enabled) async => jsonDecode(
-    await channel.invokeMethod<String>('setEthernet', enabled) ?? '{}',
-  );
+  Future<Map<String, dynamic>> setModem(String mode, bool enabled) async =>
+      jsonDecode(
+        await channel.invokeMethod<String>(
+              'setModem',
+              jsonEncode({'mode': mode, 'enabled': enabled}),
+            ) ??
+            '{}',
+      );
+  Future<Map<String, dynamic>> saveHotspot(Map<String, dynamic> value) async =>
+      jsonDecode(
+        await channel.invokeMethod<String>('saveHotspot', jsonEncode(value)) ??
+            '{}',
+      );
   Future<void> tetheringSettings() => channel.invokeMethod('tetheringSettings');
 }

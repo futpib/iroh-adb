@@ -53,10 +53,10 @@
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
-        <service android:name=".EthernetService" android:exported="false"
+        <service android:name=".ModemService" android:exported="false"
             android:directBootAware="true" android:foregroundServiceType="specialUse">
             <property android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
-                android:value="User-enabled Ethernet tethering and mobile internet recovery for a continuously connected home network" />
+                android:value="User-enabled Ethernet and Wi-Fi hotspot tethering and mobile internet recovery for a continuously connected home network" />
         </service>
     </application>
     <!-- Required to query activities that can process text, see:

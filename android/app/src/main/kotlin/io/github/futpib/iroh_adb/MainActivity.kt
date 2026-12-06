@@ -14,23 +14,24 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method == "setEthernet") {
-                if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+            if (call.method == "setModem" || call.method == "saveHotspot") {
+                if (Build.VERSION.SDK_INT >= 33 && call.method == "setModem") requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                 RootAccess.worker.execute {
                     try {
-                        val enabled = call.arguments == true
-                        if (enabled) {
+                        val value = JSONObject(call.arguments as String)
+                        if (call.method == "setModem" && value.getBoolean("enabled")) {
                             RootAccess.check(this, false)
-                            check(RootAccess.status == "granted") { "Allow Iroh ADB root access before enabling automatic Ethernet tethering" }
+                            check(RootAccess.status == "granted") { "Allow Iroh ADB root access before enabling automatic modem recovery" }
                         }
-                        EthernetRecovery.setEnabled(this, enabled)
-                        AppState.worker.execute {
+                        ModemRecovery.worker.execute {
                             try {
-                                val value = AppState.snapshot(this).toString()
-                                runOnUiThread { result.success(value) }
-                            } catch (error: Exception) { runOnUiThread { result.error("ethernet", error.message, null) } }
+                                if (call.method == "setModem") ModemRecovery.setEnabled(this, value.getString("mode"), value.getBoolean("enabled"))
+                                else ModemRecovery.saveHotspot(this, value)
+                                val snapshot = AppState.snapshot(this).toString()
+                                runOnUiThread { result.success(snapshot) }
+                            } catch (error: Exception) { runOnUiThread { result.error("modem", error.message, null) } }
                         }
-                    } catch (error: Exception) { runOnUiThread { result.error("ethernet", error.message, null) } }
+                    } catch (error: Exception) { runOnUiThread { result.error("modem", error.message, null) } }
                 }
             } else if (call.method == "tetheringSettings") {
                 startActivity(Intent("android.settings.TETHER_SETTINGS"))

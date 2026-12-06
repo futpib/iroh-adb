@@ -71,7 +71,9 @@ object AppState {
         result.put("network", network).put("networkChanges", networkChanges)
         result.put("error", error)
         result.put("rootAccess", RootAccess.snapshot(context))
-        result.put("ethernet", EthernetRecovery.snapshot(context))
+        result.put("ethernet", ModemRecovery.snapshot(context, "ethernet"))
+        result.put("hotspot", ModemRecovery.snapshot(context, "hotspot"))
+        result.put("modem", ModemRecovery.status(context))
         result.put("batteryExempt", context.getSystemService(PowerManager::class.java).isIgnoringBatteryOptimizations(context.packageName))
         return result
     }
