@@ -1,0 +1,125 @@
+name: Build APK
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: apk-release
+  cancel-in-progress: false
+
+jobs:
+  checks:
+    uses: ./.github/workflows/test.yml
+
+  build:
+    if: github.ref == 'refs/heads/master'
+    needs: checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      IROH_ADB_ABIS: arm64-v8a x86_64
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Decode release signing key
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [[ -z "${!name}" ]]; then
+              echo "::error::Missing release signing secret: $name"
+              exit 1
+            fi
+          done
+          umask 077
+          printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.47.5'
+          cache: true
+
+      - uses: android-actions/setup-android@v3
+        with:
+          packages: 'platform-tools platforms;android-36 build-tools;36.0.0 ndk;30.0.16248370'
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-linux-android,x86_64-linux-android
+
+      - uses: Swatinem/rust-cache@v2
+
+      - run: cargo install cargo-ndk --version 4.1.2 --locked
+      - run: flutter pub get --enforce-lockfile
+
+      - name: Set version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh api --paginate "repos/$GITHUB_REPOSITORY/releases" --jq '.[].tag_name' > "$RUNNER_TEMP/release-tags.txt"
+          python3 - <<'PY'
+          import datetime
+          import os
+          import pathlib
+          import re
+
+          pubspec = pathlib.Path("pubspec.yaml").read_text()
+          codes = [int(re.search(r"^version: .*\+(\d+)\s*$", pubspec, re.M)[1])]
+          tags = pathlib.Path(os.environ["RUNNER_TEMP"], "release-tags.txt").read_text().splitlines()
+          codes.extend(int(match[1]) for tag in tags if (match := re.fullmatch(r".+\+(\d+)", tag)))
+          code = max(codes) + 1
+          if code > 2100000000:
+              raise SystemExit("Android version code limit reached")
+          name = datetime.datetime.now(datetime.timezone.utc).strftime("%y.%m.%d.%H.%M")
+          with open(os.environ["GITHUB_OUTPUT"], "a") as output:
+              output.write(f"name={name}\ncode={code}\ntag={name}+{code}\n")
+          PY
+
+      - name: Build signed APK
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_NAME: ${{ steps.version.outputs.name }}
+          VERSION_CODE: ${{ steps.version.outputs.code }}
+        run: |
+          flutter build apk --release --target-platform android-arm64,android-x64 \
+            --build-name="$VERSION_NAME" --build-number="$VERSION_CODE"
+          cd build/app/outputs/flutter-apk
+          sha256sum app-release.apk > SHA256SUMS
+
+      - name: Publish release for Obtainium
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ steps.version.outputs.tag }}
+          name: ${{ steps.version.outputs.tag }}
+          target_commitish: ${{ github.sha }}
+          make_latest: true
+          fail_on_unmatched_files: true
+          body: |
+            Install **app-release.apk** on ARM64 or x86_64 Android devices (Android 8.0+).
+            Obtainium can track this repository directly; no APK filter is needed.
+
+            Built from ${{ github.sha }}. SHA256SUMS contains the APK checksum.
+          files: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS
+
+      - name: Remove release signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/keystore.jks"

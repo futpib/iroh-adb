@@ -7,6 +7,27 @@ companion exposes a local TCP port and reconnects ordinary ADB after failures.
 The Android app uses Flutter and Material 3, a Kotlin foreground service, and a
 Rust transport, following the patterns in `iroh-ssh-android` and `zondd`.
 
+[<img src="https://raw.githubusercontent.com/ImranR98/Obtainium/main/assets/graphics/badge_obtainium.png" height="80" alt="Get it on Obtainium">](https://apps.obtainium.imranr.dev/redirect?r=obtainium://add/https://github.com/futpib/iroh-adb)
+
+## Screenshots
+
+<p>
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/1.png" width="240" alt="Iroh ADB ready for connections with a trusted computer and a persistent device ID">
+  <img src="fastlane/metadata/android/en-US/images/phoneScreenshots/2.png" width="240" alt="Initial setup with remote access disabled until a trusted computer is added">
+</p>
+
+Captured from the running app on an Android emulator.
+
+## Android downloads and updates
+
+Install `app-release.apk` from [GitHub Releases](https://github.com/futpib/iroh-adb/releases).
+The APK supports ARM64 and x86_64 devices running Android 8.0 or later.
+To track updates in Obtainium, use the badge above or add
+`https://github.com/futpib/iroh-adb` as the app source. No APK filter is needed.
+Downloads become available after the first **Build APK** release is published.
+
+The desktop companion is built separately using the instructions below.
+
 ## Connect
 
 1. Build the desktop companion with `cargo build --release --bin iroh-adb`.
@@ -186,14 +207,36 @@ shellcheck scripts/*.sh
 
 For an x86_64 Android build, set `IROH_ADB_ABIS=x86_64` and select
 `--target-platform android-x64`. Native artifacts and APKs are not committed.
-The initial APK uses development signing; configure release signing before
-distributing production releases.
+Local APKs use development signing unless the release signing environment
+variables described below are supplied.
 
 Transport tests cover a real loopback Iroh connection, a 1 MiB payload,
 half-close delivery, and rejection of an untrusted identity before TCP access.
 UI tests check that access cannot start without a peer and malformed IDs
 cannot be saved. These tests do not establish physical phone handoff or reboot
 behavior; those require testing the installed app on the target phone.
+
+## Publishing Android releases
+
+Like `iroh-ssh-android`, **Actions → Build APK → Run workflow** on `master`
+publishes a dated GitHub release for Obtainium. It runs the Rust and Flutter
+checks, builds one APK containing both supported architectures, and uploads
+`app-release.apk` and `SHA256SUMS`. Each release's Android version code exceeds
+both the version in `pubspec.yaml` and all existing release-tag build numbers.
+
+Configure these repository Actions secrets before the first run:
+
+- `KEYSTORE_BASE64`: the base64-encoded release keystore.
+- `KEYSTORE_PASSWORD`: the keystore password.
+- `KEY_ALIAS`: the signing key's alias.
+- `KEY_PASSWORD`: that key's password.
+
+Keep the same signing key for all releases so Android can install updates.
+The workflow refuses to publish without these secrets. For a local signed
+build, supply `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and
+`KEY_PASSWORD` in the build environment. An existing development install can
+only be updated in place by an APK signed with its original key; changing keys
+requires reinstalling and setting up the app again.
 
 ## References
 

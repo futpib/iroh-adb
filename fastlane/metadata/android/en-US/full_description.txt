@@ -1,0 +1,7 @@
+Reach an Android device through its persistent public ID across Wi-Fi, mobile data, and changing networks. Iroh ADB connects the phone to a Linux desktop companion using encrypted peer-to-peer transport with relay fallback.
+
+Only trusted computers can reach the phone's ADB listener. Android's normal ADB host authorization still applies. The companion reconnects ADB after network interruptions, and the Android foreground service can resume after reboot.
+
+Enable network ADB through an authorized USB connection before connecting. Root is optional; without root, restoring a missing ADB listener after reboot requires an authorized USB recovery host or manual setup.
+
+Requires Android 8.0 or later and an ARM64 or x86_64 device. The Linux companion is built separately from the same source repository.
