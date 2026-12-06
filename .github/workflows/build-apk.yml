@@ -29,16 +29,8 @@ jobs:
       - name: Decode release signing key
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          for name in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
-            if [[ -z "${!name}" ]]; then
-              echo "::error::Missing release signing secret: $name"
-              exit 1
-            fi
-          done
+          : "${KEYSTORE_BASE64:?Configure KEYSTORE_BASE64 before publishing}"
           umask 077
           printf '%s' "$KEYSTORE_BASE64" | base64 --decode > "$RUNNER_TEMP/keystore.jks"
 
@@ -92,16 +84,37 @@ jobs:
       - name: Build signed APK
         env:
           KEYSTORE_PATH: ${{ runner.temp }}/keystore.jks
-          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
-          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
           VERSION_NAME: ${{ steps.version.outputs.name }}
           VERSION_CODE: ${{ steps.version.outputs.code }}
         run: |
           flutter build apk --release --target-platform android-arm64,android-x64 \
             --build-name="$VERSION_NAME" --build-number="$VERSION_CODE"
+
+      - name: Verify signed APK
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
+            build/app/outputs/flutter-apk/app-release.apk
+          python3 - <<'PY'
+          import zipfile
+
+          with zipfile.ZipFile("build/app/outputs/flutter-apk/app-release.apk") as apk:
+              for abi in ("arm64-v8a", "x86_64"):
+                  for library in ("libapp.so", "libflutter.so", "libiroh_adb.so"):
+                      entry = apk.getinfo(f"lib/{abi}/{library}")
+                      if not entry.file_size:
+                          raise SystemExit(f"Empty native library: {entry.filename}")
+          PY
           cd build/app/outputs/flutter-apk
           sha256sum app-release.apk > SHA256SUMS
+
+      - name: Retain signed APK
+        uses: actions/upload-artifact@v4
+        with:
+          name: iroh-adb-${{ steps.version.outputs.tag }}
+          if-no-files-found: error
+          path: |
+            build/app/outputs/flutter-apk/app-release.apk
+            build/app/outputs/flutter-apk/SHA256SUMS
 
       - name: Publish release for Obtainium
         uses: softprops/action-gh-release@v2

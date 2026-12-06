@@ -288,17 +288,42 @@ checks, builds one APK containing both supported architectures, and uploads
 `app-release.apk` and `SHA256SUMS`. Each release's Android version code exceeds
 both the version in `pubspec.yaml` and all existing release-tag build numbers.
 
-Configure these repository Actions secrets before the first run:
+Configure one repository Actions secret before the first run:
 
 - `KEYSTORE_BASE64`: the base64-encoded release keystore.
-- `KEYSTORE_PASSWORD`: the keystore password.
-- `KEY_ALIAS`: the signing key's alias.
-- `KEY_PASSWORD`: that key's password.
+
+The signing configuration defaults to keystore/key password `android` and
+alias `release`, matching `iroh-ssh-android`. No other destination secrets are
+needed.
+
+To reuse the signing key from `futpib/iroh-ssh-android`:
+
+1. Create a short-lived fine-grained GitHub personal access token owned by
+   `futpib`, limited to the `iroh-adb` repository, with repository **Secrets:
+   Read and write** permission.
+2. In `iroh-ssh-android` under **Settings → Secrets and variables → Actions**,
+   save it as `IROH_ADB_SECRETS_TOKEN`. Enter the token directly in GitHub.
+3. In that source repository, run **Actions → Copy signing credentials to
+   iroh-adb → Run workflow** on `master`. The action copies `KEYSTORE_BASE64`
+   directly into the destination's encrypted secret storage.
+   It does not print the keystore or upload it as an artifact.
+4. Confirm the copy run succeeded and `KEYSTORE_BASE64` appears in
+   `iroh-adb`, then delete `IROH_ADB_SECRETS_TOKEN` from the source repository
+   and revoke the temporary token.
+5. Run **Build APK** on `iroh-adb`'s `master`. The workflow verifies the APK's
+   signature and both native architectures, retains the APK and checksum as
+   a workflow artifact, and publishes them as a GitHub release.
+
+GitHub's secret API exposes metadata, not stored values, so the copy runs in
+the source repository where Actions can access the existing keystore. The
+default `GITHUB_TOKEN` cannot write another repository's secrets; the temporary
+token needs only destination-secret access, not source-code write access.
 
 Keep the same signing key for all releases so Android can install updates.
-The workflow refuses to publish without these secrets. For a local signed
-build, supply `KEYSTORE_PATH`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, and
-`KEY_PASSWORD` in the build environment. An existing development install can
+The workflow refuses to publish without `KEYSTORE_BASE64`. For a local signed
+build, supply `KEYSTORE_PATH`; optionally override `KEYSTORE_PASSWORD`,
+`KEY_ALIAS`, and `KEY_PASSWORD` in the build environment. The key password
+defaults to the keystore password. An existing development install can
 only be updated in place by an APK signed with its original key; changing keys
 requires reinstalling and setting up the app again.
 

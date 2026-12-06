@@ -34,9 +34,9 @@ android {
         if (keystorePath != null) {
             create("release") {
                 storeFile = file(keystorePath)
-                storePassword = requireNotNull(System.getenv("KEYSTORE_PASSWORD"))
-                keyAlias = requireNotNull(System.getenv("KEY_ALIAS"))
-                keyPassword = requireNotNull(System.getenv("KEY_PASSWORD"))
+                storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
+                keyAlias = System.getenv("KEY_ALIAS")?.takeIf { it.isNotBlank() } ?: "release"
+                keyPassword = System.getenv("KEY_PASSWORD")?.takeIf { it.isNotBlank() } ?: storePassword
             }
         }
     }
