@@ -32,5 +32,15 @@ class Control {
         await channel.invokeMethod<String>('saveHotspot', jsonEncode(value)) ??
             '{}',
       );
+  Future<Map<String, dynamic>> refreshHotspot() async =>
+      jsonDecode(await channel.invokeMethod<String>('refreshHotspot') ?? '{}');
   Future<void> tetheringSettings() => channel.invokeMethod('tetheringSettings');
+  Future<void> openShizuku() => channel.invokeMethod('openShizuku');
+  Future<void> requestShizuku() => channel.invokeMethod('requestShizuku');
+  Future<Map<String, dynamic>> saveModemOptions(
+    Map<String, dynamic> value,
+  ) async => jsonDecode(
+    await channel.invokeMethod<String>('saveModemOptions', jsonEncode(value)) ??
+        '{}',
+  );
 }

@@ -5,6 +5,7 @@ plugins {
 }
 
 android {
+    buildFeatures { aidl = true }
     namespace = "io.github.futpib.iroh_adb"
     compileSdk = flutter.compileSdkVersion
     ndkVersion = "30.0.16248370"
@@ -71,4 +72,8 @@ repositories {
 val nativeLock = file("../../Cargo.lock").readText()
 val verifierVersion = Regex("name = \"rustls-platform-verifier-android\"\\nversion = \"([^\"]+)\"")
     .find(nativeLock)?.groupValues?.get(1) ?: error("Missing Android verifier dependency")
-dependencies { implementation("org.rustls:rustls-platform-verifier:$verifierVersion") }
+dependencies {
+    implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+}

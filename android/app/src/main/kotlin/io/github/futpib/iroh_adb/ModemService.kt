@@ -5,7 +5,6 @@ import android.content.Intent
 import android.net.*
 import android.os.*
 import org.json.JSONObject
-import java.net.NetworkInterface
 import java.util.concurrent.ScheduledFuture
 import java.util.concurrent.TimeUnit
 
@@ -16,9 +15,12 @@ class ModemService : Service() {
     private var nextMobileAttempt = 0L
     private var mobileMissingSince = 0L
     private var nextPrepareAttempt = 0L
-    private var prepared = false
+    private var preparedOptions = ""
     @Volatile private var observed = false
+    @Volatile private var upstreamNetwork: Network? = null
     private val callback = object : TetheringManager.TetheringEventCallback {
+        @androidx.annotation.Keep
+        fun onUpstreamChanged(network: Network?) { upstreamNetwork = network }
         override fun onTetheredInterfacesChanged(interfaces: Set<TetheringInterface>) {
             ModemRecovery.ethernet.tethered = interfaces.filter { it.type == 5 }.map { it.`interface` }
             ModemRecovery.hotspot.tethered = interfaces.filter { it.type == 0 }.map { it.`interface` }
@@ -40,10 +42,10 @@ class ModemService : Service() {
         return START_STICKY
     }
 
-    private fun recover(mode: String, attached: Boolean, now: Long, mobile: Boolean) {
+    private fun recover(mode: String, now: Long, internet: Boolean) {
         if (!ModemRecovery.enabled(this, mode)) return
         val output = ModemRecovery.output(mode)
-        if (attached && (!output.initialized || output.tethered.isEmpty()) && now >= output.nextAttempt) {
+        if ((!output.initialized || output.tethered.isEmpty()) && now >= output.nextAttempt) {
             output.nextAttempt = now + 60_000
             output.state = "recovering"
             try {
@@ -59,18 +61,17 @@ class ModemService : Service() {
         }
         if (mode == "hotspot") {
             try {
-                val text = ModemRecovery.command(this, "hotspot-status")
-                ModemRecovery.hotspotInfo = JSONObject(text.lineSequence().last { it.startsWith("{") })
+                ModemRecovery.refreshHotspot(this)
             } catch (failure: Exception) {
-                ModemRecovery.hotspotInfo = JSONObject().put("statusError", "Hotspot details are unavailable")
+                ModemRecovery.hotspotInfo = JSONObject().put("statusError", failure.message ?: "Hotspot details are unavailable")
                 android.util.Log.w("IrohADB", "Hotspot status unavailable", failure)
             }
         }
         output.state = when {
-            !attached -> "waiting_dock"
             output.error.isNotEmpty() -> "error"
+            mode == "ethernet" && output.initialized && output.tethered.isEmpty() -> "waiting_dock"
             output.tethered.isEmpty() -> "starting"
-            !mobile -> "waiting_mobile"
+            !internet -> "waiting_internet"
             else -> "sharing"
         }
     }
@@ -87,17 +88,27 @@ class ModemService : Service() {
                     capabilities.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED)
             }
             ModemRecovery.mobile = mobile
-            val wifi = getSystemService(android.net.wifi.WifiManager::class.java).isWifiEnabled
-            if ((!prepared || wifi) && now >= nextPrepareAttempt) {
-                nextPrepareAttempt = now + 60_000
-                ModemRecovery.command(this, "prepare")
-                prepared = true
+            val upstream = upstreamNetwork?.let { cm.getNetworkCapabilities(it) }
+            val internet = upstream?.hasCapability(NetworkCapabilities.NET_CAPABILITY_VALIDATED) == true
+            ModemRecovery.upstream = when {
+                upstream == null -> ""
+                upstream.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "Mobile data"
+                upstream.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "Wi-Fi"
+                upstream.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
+                else -> "Internet"
             }
-            val attached = NetworkInterface.getNetworkInterfaces().toList().any { it.name.matches(Regex("(eth|usb)\\d+")) }
-            recover("ethernet", attached, now, mobile)
-            recover("hotspot", true, now, mobile)
-            val needed = ModemRecovery.enabled(this, "hotspot") || (ModemRecovery.enabled(this, "ethernet") && attached)
-            if (!needed || mobile) mobileMissingSince = 0
+            val options = ModemRecovery.options(this)
+            val wifi = getSystemService(android.net.wifi.WifiManager::class.java).isWifiEnabled
+            if ((preparedOptions != options.toString() || (options.getBoolean("disconnectWifi") && wifi)) && now >= nextPrepareAttempt) {
+                nextPrepareAttempt = now + 60_000
+                if (options.getBoolean("disconnectWifi")) ModemRecovery.command(this, "wifi-off")
+                if (options.getBoolean("enableData")) ModemRecovery.command(this, "data-on")
+                preparedOptions = options.toString()
+            }
+            recover("ethernet", now, internet)
+            recover("hotspot", now, internet)
+            val needed = options.getBoolean("retryData") && (ModemRecovery.enabled(this, "hotspot") || ModemRecovery.ethernet.tethered.isNotEmpty())
+            if (!needed || mobile || internet) mobileMissingSince = 0
             else if (mobileMissingSince == 0L) mobileMissingSince = now
             if (needed && mobileMissingSince != 0L && now - mobileMissingSince >= 120_000 && now >= nextMobileAttempt) {
                 nextMobileAttempt = now + 300_000
@@ -117,7 +128,7 @@ class ModemService : Service() {
             val state = when (ModemRecovery.output(mode).state) {
                 "sharing" -> "sharing"
                 "waiting_dock" -> "waiting for dock"
-                "waiting_mobile" -> "waiting for mobile data"
+                "waiting_internet" -> "waiting for internet"
                 "error" -> "needs attention"
                 else -> "recovering"
             }

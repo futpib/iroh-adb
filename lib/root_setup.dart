@@ -27,8 +27,13 @@ String rootRecoverySummary(Map<String, dynamic> data) {
 }
 
 class RootSetupPage extends StatefulWidget {
-  const RootSetupPage({super.key, required this.initialState});
+  const RootSetupPage({
+    super.key,
+    required this.initialState,
+    this.adbRecovery = true,
+  });
   final Map<String, dynamic> initialState;
+  final bool adbRecovery;
 
   @override
   State<RootSetupPage> createState() => _RootSetupPageState();
@@ -67,7 +72,7 @@ class _RootSetupPageState extends State<RootSetupPage>
       error = null;
     });
     try {
-      final value = await control.checkRoot(setup: setup);
+      final value = await control.checkRoot(setup: setup && widget.adbRecovery);
       if (mounted) setState(() => data = value);
     } catch (failure) {
       if (mounted) setState(() => error = describe(failure));
@@ -96,7 +101,7 @@ class _RootSetupPageState extends State<RootSetupPage>
 
   Future<void> disable() async {
     try {
-      await control.disableRoot();
+      if (widget.adbRecovery) await control.disableRoot();
       if (mounted) Navigator.pop(context);
     } catch (failure) {
       if (mounted) setState(() => error = describe(failure));
@@ -107,14 +112,18 @@ class _RootSetupPageState extends State<RootSetupPage>
   Widget build(BuildContext context) {
     final access = data['rootAccess'] as Map? ?? {};
     final status = access['status'] as String? ?? 'unchecked';
-    final granted = status == 'granted' && data['root'] == true;
+    final granted =
+        status == 'granted' && (!widget.adbRecovery || data['root'] == true);
     final magisk = access['magiskInstalled'] == true;
     final manual = access['manualGrant'] == true;
     final unavailable = status == 'unavailable';
     final title = checking
         ? 'Checking root access…'
         : switch (status) {
-            'granted' => 'Automatic recovery is enabled',
+            'granted' =>
+              widget.adbRecovery
+                  ? 'Automatic recovery is enabled'
+                  : 'Root access is ready for modem control',
             'unavailable' => 'This phone has no usable root access',
             'timeout' => 'The root request timed out',
             'denied' =>
@@ -124,12 +133,18 @@ class _RootSetupPageState extends State<RootSetupPage>
             _ => 'Root access needs attention',
           };
     return Scaffold(
-      appBar: AppBar(title: const Text('Automatic ADB recovery')),
+      appBar: AppBar(
+        title: Text(
+          widget.adbRecovery ? 'Automatic ADB recovery' : 'Modem root access',
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(20, 8, 20, 32),
         children: [
-          const Text(
-            'Let this phone restore network ADB after a reboot or failure, even without a USB-connected computer.',
+          Text(
+            widget.adbRecovery
+                ? 'Let this phone restore network ADB after a reboot or failure, even without a USB-connected computer.'
+                : 'Root is one optional way to control tethering. This grants modem access without enabling automatic ADB recovery. Shizuku and manual Android settings are also available.',
           ),
           const SizedBox(height: 20),
           Card(
@@ -159,7 +174,9 @@ class _RootSetupPageState extends State<RootSetupPage>
                     checking
                         ? 'If your root manager asks, allow Iroh ADB. This check can take up to 30 seconds.'
                         : granted
-                        ? 'Iroh ADB successfully ran as root. It will restore a missing ADB listener and retry after failures. Normal network ADB remains available.'
+                        ? widget.adbRecovery
+                              ? 'Iroh ADB successfully ran as root. It will restore a missing ADB listener and retry after failures. Normal network ADB remains available.'
+                              : 'Iroh ADB successfully ran as root. Return to Modem to choose which sharing and recovery features to enable.'
                         : unavailable
                         ? 'Installing a root-manager app alone does not root a phone. You can keep using Iroh without root and let an authorized USB computer restore ADB after reboots.'
                         : manual
@@ -184,7 +201,7 @@ class _RootSetupPageState extends State<RootSetupPage>
                     const SizedBox(height: 12),
                     Text(
                       manual
-                          ? '1. Open Magisk below. Its Superuser tab will open.\n\n2. Tap Grant Superuser at the bottom right, then find Iroh ADB and turn on its switch.\n\n3. Return to Iroh ADB. Access is checked automatically and recovery is enabled when the check succeeds.'
+                          ? '1. Open Magisk below. Its Superuser tab will open.\n\n2. Tap Grant Superuser at the bottom right, then find Iroh ADB and turn on its switch.\n\n3. Return to Iroh ADB. Access is checked automatically.'
                           : '1. Open Magisk and find Iroh ADB in Superuser.\n\n2. Allow access, then return here. We will check it automatically.',
                     ),
                     const SizedBox(height: 16),
@@ -216,7 +233,7 @@ class _RootSetupPageState extends State<RootSetupPage>
                 child: Text(error!),
               ),
             ),
-          if (granted && data['enabled'] != true)
+          if (widget.adbRecovery && granted && data['enabled'] != true)
             const Padding(
               padding: EdgeInsets.symmetric(vertical: 12),
               child: Text(
@@ -245,7 +262,7 @@ class _RootSetupPageState extends State<RootSetupPage>
           TextButton(
             onPressed: checking ? null : disable,
             child: Text(
-              data['root'] == true
+              widget.adbRecovery && data['root'] == true
                   ? 'Turn off recovery'
                   : 'Continue without root',
             ),

@@ -7,10 +7,8 @@ import android.os.BatteryManager
 import android.os.Build
 import org.json.JSONArray
 import org.json.JSONObject
-import java.io.File
 import java.security.SecureRandom
 import java.util.concurrent.Executors
-import java.util.concurrent.TimeUnit
 
 object ModemRecovery {
     val worker = Executors.newSingleThreadScheduledExecutor()
@@ -26,11 +24,41 @@ object ModemRecovery {
     val hotspot = Output()
     @Volatile var hotspotInfo = JSONObject()
     @Volatile var mobile = false
+    @Volatile var upstream = ""
     @Volatile var mobileError = ""
     @Volatile var mobileRecoveries = 0
     fun enabled(context: Context, mode: String) = AppState.prefs(context).getBoolean(mode, false)
     fun enabled(context: Context) = enabled(context, "ethernet") || enabled(context, "hotspot")
     fun output(mode: String) = if (mode == "ethernet") ethernet else hotspot
+
+    @Synchronized fun options(context: Context): JSONObject {
+        val prefs = AppState.prefs(context)
+        if (!prefs.contains("modemAccess")) {
+            val existing = enabled(context)
+            check(prefs.edit().putString("modemAccess", if (existing) "root" else "manual")
+                .putBoolean("modemDisconnectWifi", existing).putBoolean("modemEnableData", existing)
+                .putBoolean("modemRetryData", existing).commit())
+        }
+        return JSONObject().put("access", prefs.getString("modemAccess", "manual"))
+            .put("disconnectWifi", prefs.getBoolean("modemDisconnectWifi", false))
+            .put("enableData", prefs.getBoolean("modemEnableData", false))
+            .put("retryData", prefs.getBoolean("modemRetryData", false))
+    }
+
+    fun saveOptions(context: Context, value: JSONObject) {
+        val access = value.getString("access")
+        require(access in setOf("manual", "root", "shizuku"))
+        val previous = options(context).getString("access")
+        if (access != previous && enabled(context)) {
+            require(access != "manual") { "Switch off automatic Ethernet and Hotspot recovery before choosing manual control" }
+            if (access == "shizuku") check(ShizukuAccess.snapshot(context).getBoolean("granted")) { "Allow Shizuku access before switching an active modem" }
+            if (access == "root") check(RootAccess.status == "granted") { "Verify root access before switching an active modem" }
+        }
+        check(AppState.prefs(context).edit().putString("modemAccess", access)
+            .putBoolean("modemDisconnectWifi", value.getBoolean("disconnectWifi"))
+            .putBoolean("modemEnableData", value.getBoolean("enableData"))
+            .putBoolean("modemRetryData", value.getBoolean("retryData")).commit())
+    }
 
     @Synchronized fun hotspotConfig(context: Context): JSONObject {
         val prefs = AppState.prefs(context)
@@ -38,11 +66,12 @@ object ModemRecovery {
             val random = SecureRandom()
             val alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789"
             val password = (1..16).map { alphabet[random.nextInt(alphabet.length)] }.joinToString("")
-            check(prefs.edit().putString("hotspotSsid", "Iroh Modem").putString("hotspotPassword", password).putString("hotspotBand", "5").commit())
+            check(prefs.edit().putString("hotspotSsid", "Iroh Modem").putString("hotspotPassword", password).putString("hotspotBand", "auto").commit())
         }
         return JSONObject().put("ssid", prefs.getString("hotspotSsid", "Iroh Modem"))
             .put("password", prefs.getString("hotspotPassword", ""))
-            .put("band", prefs.getString("hotspotBand", "5"))
+            .put("band", prefs.getString("hotspotBand", "auto"))
+            .put("channel", prefs.getInt("hotspotChannel", 0))
     }
 
     fun snapshot(context: Context, mode: String): JSONObject {
@@ -61,7 +90,8 @@ object ModemRecovery {
 
     fun status(context: Context): JSONObject {
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        return JSONObject().put("mobile", mobile).put("error", mobileError).put("recoveries", mobileRecoveries)
+        return options(context).put("mobile", mobile).put("upstream", upstream).put("error", mobileError).put("recoveries", mobileRecoveries)
+            .put("shizuku", ShizukuAccess.snapshot(context))
             .put("powered", (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
             .put("battery", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1)
             .put("temperature", (battery?.getIntExtra(BatteryManager.EXTRA_TEMPERATURE, 0) ?: 0) / 10.0)
@@ -71,7 +101,6 @@ object ModemRecovery {
         require(Build.VERSION.SDK_INT >= 36) { "Automatic modem recovery requires Android 16 or later" }
         require(mode in setOf("ethernet", "hotspot"))
         val output = output(mode)
-        if (!value) command(context, "$mode-stop")
         check(AppState.prefs(context).edit().putBoolean(mode, value).commit())
         output.error = ""
         output.initialized = false
@@ -80,17 +109,27 @@ object ModemRecovery {
         if (enabled(context)) context.startForegroundService(Intent(context, ModemService::class.java))
         else context.stopService(Intent(context, ModemService::class.java))
         output.state = if (value) "starting" else "off"
+        if (!value) {
+            try { command(context, "$mode-stop") }
+            catch (failure: Exception) { output.error = "Automatic recovery is off. Android may still be sharing; use Android tethering settings to stop it. ${failure.message}" }
+        }
     }
 
     fun saveHotspot(context: Context, value: JSONObject) {
         val ssid = value.getString("ssid")
         val password = value.getString("password")
         val band = value.getString("band")
+        val channel = value.optInt("channel", 0)
         require(ssid.isNotBlank() && ssid.toByteArray(Charsets.UTF_8).size <= 32) { "Hotspot name must be 1–32 UTF-8 bytes" }
         require(password.length in 8..63 && password.all { it.code in 32..126 }) { "Use 8–63 printable ASCII characters for the password" }
         require(band in setOf("5", "2.4", "auto")) { "Choose a supported hotspot band" }
+        if (channel != 0) {
+            require(Build.VERSION.SDK_INT >= 36) { "Fixed hotspot channels require Android 16 or later and root or Shizuku access" }
+            ModemRoot.validateChannel(band, channel)
+        }
+        if (Build.VERSION.SDK_INT >= 36) command(context, "hotspot-validate", value)
         if (enabled(context, "hotspot")) command(context, "hotspot-stop")
-        check(AppState.prefs(context).edit().putString("hotspotSsid", ssid).putString("hotspotPassword", password).putString("hotspotBand", band).commit())
+        check(AppState.prefs(context).edit().putString("hotspotSsid", ssid).putString("hotspotPassword", password).putString("hotspotBand", band).putInt("hotspotChannel", channel).commit())
         hotspot.initialized = false
         hotspot.nextAttempt = 0
         hotspot.error = ""
@@ -98,29 +137,17 @@ object ModemRecovery {
         if (enabled(context, "hotspot")) hotspot.state = "starting"
     }
 
-    fun command(context: Context, action: String): String {
-        require(action in setOf("ethernet-start", "ethernet-stop", "hotspot-start", "hotspot-stop", "hotspot-status", "prepare", "mobile"))
-        val path = "'" + context.applicationInfo.sourceDir.replace("'", "'\\''") + "'"
-        val helper = "CLASSPATH=$path /system/bin/app_process / io.github.futpib.iroh_adb.ModemRoot"
-        val command = when (action) {
-            "prepare" -> "svc wifi disable && svc data enable"
-            "mobile" -> "svc data disable; sleep 2; svc data enable"
-            else -> "$helper $action"
+    fun refreshHotspot(context: Context) {
+        val text = command(context, "hotspot-status")
+        hotspotInfo = JSONObject(text.lineSequence().last { it.startsWith("{") })
+    }
+
+    fun command(context: Context, action: String, config: JSONObject? = null): String {
+        val value = if (action in setOf("hotspot-start", "hotspot-validate")) (config ?: hotspotConfig(context)).toString() else ""
+        return when (options(context).getString("access")) {
+            "root" -> ModemCommands.run(context.applicationInfo.sourceDir, action, value, true)
+            "shizuku" -> ShizukuAccess.command(context, action, value)
+            else -> error("Use Android tethering settings, or choose Shizuku or root in Modem access for automatic control")
         }
-        val output = File.createTempFile("modem-", ".txt", AppState.storage(context).cacheDir)
-        try {
-            val process = ProcessBuilder("su", "-c", command).redirectErrorStream(true).redirectOutput(output).start()
-            try {
-                process.outputStream.bufferedWriter().use {
-                    if (action == "hotspot-start") { it.write(hotspotConfig(context).toString()); it.newLine() }
-                }
-                check(process.waitFor(25, TimeUnit.SECONDS)) { "Modem recovery timed out. Check root access." }
-                val text = output.readText()
-                check(process.exitValue() == 0) { text.takeLast(800).ifBlank { "Root access was denied" } }
-                return text
-            } finally {
-                if (process.isAlive) process.destroyForcibly()
-            }
-        } finally { output.delete() }
     }
 }

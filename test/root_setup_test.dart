@@ -157,4 +157,15 @@ void main() {
     expect(find.text('Root access was denied · tap to repair'), findsOneWidget);
     await tester.pumpWidget(const SizedBox());
   });
+  testWidgets('modem root grant does not enable ADB recovery', (tester) async {
+    rootResult = 'granted';
+    await tester.pumpWidget(
+      MaterialApp(home: RootSetupPage(initialState: state, adbRecovery: false)),
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('Root access is ready for modem control'), findsOneWidget);
+    expect(state['root'], isFalse);
+    expect((state['rootAccess'] as Map)['pending'], isFalse);
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -14,28 +14,45 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method == "setModem" || call.method == "saveHotspot") {
+            if (call.method in setOf("setModem", "saveHotspot", "refreshHotspot", "saveModemOptions")) {
                 if (Build.VERSION.SDK_INT >= 33 && call.method == "setModem") requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                 RootAccess.worker.execute {
                     try {
-                        val value = JSONObject(call.arguments as String)
-                        if (call.method == "setModem" && value.getBoolean("enabled")) {
-                            RootAccess.check(this, false)
-                            check(RootAccess.status == "granted") { "Allow Iroh ADB root access before enabling automatic modem recovery" }
+                        val value = JSONObject(call.arguments as? String ?: "{}")
+                        if (call.method == "refreshHotspot" || (call.method == "setModem" && value.getBoolean("enabled"))) {
+                            when (ModemRecovery.options(this).getString("access")) {
+                                "root" -> {
+                                    RootAccess.check(this, false)
+                                    check(RootAccess.status == "granted") { "Allow root access in Modem access, or choose Shizuku or manual Android settings" }
+                                }
+                                "shizuku" -> check(ShizukuAccess.snapshot(this).getBoolean("granted")) { "Start Shizuku and allow Iroh ADB in Modem access" }
+                                else -> error("Choose Shizuku or root in Modem access for automatic control, or use Android tethering settings")
+                            }
                         }
                         ModemRecovery.worker.execute {
                             try {
                                 if (call.method == "setModem") ModemRecovery.setEnabled(this, value.getString("mode"), value.getBoolean("enabled"))
-                                else ModemRecovery.saveHotspot(this, value)
+                                else if (call.method == "saveHotspot") ModemRecovery.saveHotspot(this, value)
+                                else if (call.method == "saveModemOptions") ModemRecovery.saveOptions(this, value)
+                                else ModemRecovery.refreshHotspot(this)
                                 val snapshot = AppState.snapshot(this).toString()
                                 runOnUiThread { result.success(snapshot) }
                             } catch (error: Exception) { runOnUiThread { result.error("modem", error.message, null) } }
                         }
                     } catch (error: Exception) { runOnUiThread { result.error("modem", error.message, null) } }
                 }
-            } else if (call.method == "tetheringSettings") {
-                startActivity(Intent("android.settings.TETHER_SETTINGS"))
-                result.success(null)
+            } else if (call.method in setOf("tetheringSettings", "openShizuku", "requestShizuku")) {
+                try {
+                    when (call.method) {
+                        "openShizuku" -> ShizukuAccess.open(this)
+                        "requestShizuku" -> ShizukuAccess.request(this)
+                        else -> {
+                            val tethering = Intent("android.settings.TETHER_SETTINGS")
+                            startActivity(if (tethering.resolveActivity(packageManager) != null) tethering else Intent(Settings.ACTION_WIRELESS_SETTINGS))
+                        }
+                    }
+                    result.success(null)
+                } catch (error: Exception) { result.error("settings", error.message, null) }
             } else if (call.method == "openRootManager") {
                 try {
                     RootAccess.openManager(this)

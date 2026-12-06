@@ -69,8 +69,9 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       if (checkAccess &&
           (value['root'] == true ||
               access['pending'] == true ||
-              (value['ethernet'] as Map?)?['enabled'] == true ||
-              (value['hotspot'] as Map?)?['enabled'] == true)) {
+              ((value['modem'] as Map?)?['access'] == 'root' &&
+                  ((value['ethernet'] as Map?)?['enabled'] == true ||
+                      (value['hotspot'] as Map?)?['enabled'] == true)))) {
         value = await control.checkRoot();
       }
       if (mounted) {

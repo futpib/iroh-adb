@@ -210,47 +210,85 @@ application includes an optional phone-side modem service for that recovery.
 
 ## Modem: Ethernet and hotspot
 
-On Android 16 or later, open **Modem** under **Keep available**. Enable
-**Ethernet**, **Hotspot**, or both. Automatic recovery requires a root grant to
-Iroh ADB; the app opens its root setup screen when access is needed. Android's
-own tethering settings remain available for manual use without granting root.
+Open **Modem → Modem access** to choose how tethering is controlled. The Iroh
+ADB tunnel does not require root, and modem access does not enable automatic
+ADB recovery.
 
-For Ethernet, connect the dock's host USB-C plug to the phone, its power input
-to a USB-C PD charger, and Ethernet to the router's WAN port. For hotspot,
-connect clients directly or configure a router to join the phone's Wi-Fi as
-its internet uplink. Hotspot defaults to 5 GHz with a generated WPA2 password;
-its settings offer Automatic and 2.4 GHz for other devices or regions. The
-connection QR code includes the network name and password. Changing settings
-while enabled restarts only the hotspot. Android chooses the actual Wi-Fi
-standard; the app reports its observed frequency, standard, and client count.
-Hotspot and Ethernet can coexist where supported by the device.
+- **Android settings** is the default. Configure and enable tethering in the
+  phone's own settings; Iroh ADB does not request privileged access or change
+  the phone's radios. This works with the ROM's own tethering features on any
+  supported Android version.
+- **Shizuku** provides automatic modem control without rooting the phone on
+  Android 16 or later. Install and start [Shizuku](https://shizuku.rikka.app/guide/setup/),
+  select it in Modem access, and tap **Allow Shizuku access**. It can start
+  through Wireless debugging or an authorized ADB computer. Non-root Shizuku
+  needs starting again after each reboot; the app shows missing access and
+  retries when it returns. OEM restrictions on shell commands may limit features.
+- **Root** is optional, using a compatible `su` manager. It supports unattended
+  modem recovery after reboot. The app requests and verifies access from its
+  setup screen. Magisk-specific instructions appear only when it is detected.
 
-One foreground service checks both outputs every 15 seconds, restores missing
-tethering with separate one-minute retry cooldowns, and waits for disconnected
-docks to return. It enables mobile data and disables client Wi-Fi, preventing
-the phone from joining its own downstream network. Hotspot idle shutdown is
-disabled. Android provides DHCP, DNS, and routing for both outputs.
+Choose **Use this method** after preparing access. An active modem can switch
+between authorized Shizuku and root without stopping tethering. Switch off
+managed Ethernet and Hotspot before returning to manual control. A failure in
+Shizuku never silently falls back to root. Existing modem installations retain
+their selected hotspot settings and previous root/cellular recovery behavior.
 
-After two minutes without Android-validated cellular internet while hotspot
-is enabled or an enabled Ethernet adapter is attached, one shared watchdog
-briefly disables and re-enables mobile data. Further retries are spaced at
-least five minutes apart. Recovery can end active data sessions; coverage and
-carrier availability still determine whether internet access can return.
-Turning off either output leaves the other output and Iroh running. Turning
-both off stops modem recovery, leaving mobile data on and client Wi-Fi off.
+For automatic control, enable **Ethernet**, **Hotspot**, or both. Android reports
+the tethered interface types; there is no hardcoded adapter name, phone model,
+router address, country, or trusted-computer identity. Ethernet waits for an
+adapter to return. Hotspot stays on without clients. Both can coexist where
+supported by the phone. Android supplies DHCP, DNS, and routing.
 
-**Start after reboot** applies to both Iroh and modem recovery. Settings use
-device-protected storage; boot receivers resume enabled services when this
-option is on. Package updates resume enabled services regardless of that
-option. Keep the battery-optimization exemption enabled for unattended use.
-Android force-stop requires opening and enabling the app again. The battery
-card reports charge and temperature; charging control can pause charging even
-with external power connected. The app does not override charging limits.
+Hotspot settings include an editable network name, generated WPA2 password,
+Automatic/2.4/5 GHz band selection, and Automatic or a supported fixed channel.
+New configurations default to automatic band and channel selection. The channel
+list comes from Android, including its country/driver restrictions. If the list
+is unavailable, enable Hotspot once and reopen settings. Saved selections are
+reapplied during recovery and service startup. Unsupported channels are rejected
+before stopping an existing hotspot when Android's channel list is available.
+The app reports the actual channel, channel width, Wi-Fi standard, and client
+count, including a mismatch if Android selects a different channel. Driver
+channel selection is restricted to the requested channel where supported,
+retaining automatic bandwidth selection. Changing settings while enabled
+restarts only the hotspot. The connection QR code uses the saved credentials;
+manual mode directs users to Android's settings rather than displaying an
+unapplied configuration.
 
-The bounded root helper invokes Android's tethering and Wi-Fi APIs from the
-installed APK. Hotspot credentials pass over standard input, never shell
-arguments. It does not install a Magisk module or edit routing/firewall rules.
-Automatic mode requires Android 16 for public tethered-interface observation.
+Android selects the tethering upstream. **Modem access** offers independent,
+saved options to disconnect client Wi-Fi, enable mobile data, and retry failed
+mobile data. All three default off on new installations, allowing Wi-Fi
+upstreams on phones that support concurrent Wi-Fi client and hotspot use.
+Turning an option off stops enforcement without reversing previous changes.
+Do not connect the phone back to its own downstream network.
+
+The foreground service checks enabled outputs every 15 seconds and uses
+separate one-minute retry cooldowns. If mobile-data retries are enabled, it
+briefly restarts mobile data after two minutes without validated internet,
+with at least five minutes between attempts. It does not reset mobile data
+while another validated tethering upstream works. Retries can interrupt active
+sessions. Coverage, carrier policy, and hardware still determine availability.
+The app never reboots the phone. Turning off one output leaves the other and
+Iroh running.
+
+**Start after reboot** resumes enabled services using device-protected settings.
+Non-root Shizuku must be restarted separately. Package updates resume enabled
+services regardless of the boot option. Keep the battery-optimization exemption
+enabled for unattended use. Android force-stop requires opening the app again.
+The battery card reports charge and temperature; charging limits remain under
+Android/OEM control and are not tied to a particular phone or percentage.
+
+For a wired router uplink, connect the Ethernet adapter to the router's WAN port
+and use a powered USB-C dock if the phone supports charging while hosting USB.
+For a wireless uplink, configure the router as a client of the phone's hotspot.
+Neither a particular dock nor a particular router is required.
+
+The bounded helper calls Android's tethering and Wi-Fi APIs from the installed
+APK. Shizuku exposes only the app's fixed modem actions, restricted to its UID.
+Hotspot credentials pass through Binder and standard input, never shell arguments.
+No Magisk module, routing rules, or firewall edits are installed. Automatic
+modem control currently requires Android 16; older phones retain non-root Iroh
+ADB and Android's manual tethering controls.
 
 ## Access control
 
@@ -298,7 +336,7 @@ and Android NDK 30.0.16248370. The Gradle build runs the native build script.
 
 ```sh
 flutter pub get
-flutter build apk --debug --target-platform android-arm64
+scripts/build-apk.sh
 cargo test --workspace
 cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
@@ -311,6 +349,16 @@ For an x86_64 Android build, set `IROH_ADB_ABIS=x86_64` and select
 `--target-platform android-x64`. Native artifacts and APKs are not committed.
 Local APKs use development signing unless the release signing environment
 variables described below are supplied.
+
+The APK build script uses the same automatic version calculation as CI and
+Iroh SSH Android's `YY.MM.DD.HH.MM+code` format (UTC). It reads published release
+tags from GitHub with `curl`/`jq` and passes the date and next release code to Flutter. No version
+file needs bumping: `pubspec.yaml` is only a fixed bootstrap floor. Repeated
+local builds between releases use the same candidate code; `adb install -r`
+can replace them. Release codes advance after publication. Set `FLUTTER` to a
+Flutter executable if it is not on PATH. Forks can set `IROH_ADB_RELEASE_REPOSITORY`
+to their own `owner/repository` (CI also recognizes `GITHUB_REPOSITORY`). Extra arguments are passed to
+`flutter build apk`.
 
 Transport tests cover a real loopback Iroh connection, a 1 MiB payload,
 half-close delivery, and rejection of an untrusted identity before TCP access.
