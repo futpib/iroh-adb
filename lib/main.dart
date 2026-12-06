@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'control.dart';
+import 'ethernet.dart';
 import 'root_setup.dart';
 import 'ui.dart';
 
@@ -65,7 +66,10 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     try {
       var value = await control.snapshot();
       final access = value['rootAccess'] as Map? ?? {};
-      if (checkAccess && (value['root'] == true || access['pending'] == true)) {
+      if (checkAccess &&
+          (value['root'] == true ||
+              access['pending'] == true ||
+              (value['ethernet'] as Map?)?['enabled'] == true)) {
         value = await control.checkRoot();
       }
       if (mounted) {
@@ -472,10 +476,28 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       Card(
         child: Column(
           children: [
+            ListTile(
+              title: const Text('Ethernet modem'),
+              subtitle: Text(ethernetSummary(data['ethernet'] as Map? ?? {})),
+              trailing: const Icon(Icons.chevron_right),
+              onTap: busy
+                  ? null
+                  : () async {
+                      rootPageOpen = true;
+                      await Navigator.push<void>(
+                        context,
+                        MaterialPageRoute(
+                          builder: (_) => EthernetPage(initialState: data),
+                        ),
+                      );
+                      rootPageOpen = false;
+                      await refresh();
+                    },
+            ),
             SwitchListTile(
               title: const Text('Start after reboot'),
               subtitle: const Text(
-                'Resume the Iroh service before the first unlock.',
+                'Resume enabled services before the first unlock.',
               ),
               value: data['boot'] == true,
               onChanged: busy ? null : (value) => save({'boot': value}),

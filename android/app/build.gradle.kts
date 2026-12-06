@@ -43,6 +43,7 @@ android {
 
     buildTypes {
         release {
+            proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Local builds keep development signing; published builds supply a stable key.
             signingConfig = signingConfigs.findByName("release") ?: signingConfigs.getByName("debug")
         }

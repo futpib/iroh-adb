@@ -14,7 +14,28 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method == "openRootManager") {
+            if (call.method == "setEthernet") {
+                if (Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                RootAccess.worker.execute {
+                    try {
+                        val enabled = call.arguments == true
+                        if (enabled) {
+                            RootAccess.check(this, false)
+                            check(RootAccess.status == "granted") { "Allow Iroh ADB root access before enabling automatic Ethernet tethering" }
+                        }
+                        EthernetRecovery.setEnabled(this, enabled)
+                        AppState.worker.execute {
+                            try {
+                                val value = AppState.snapshot(this).toString()
+                                runOnUiThread { result.success(value) }
+                            } catch (error: Exception) { runOnUiThread { result.error("ethernet", error.message, null) } }
+                        }
+                    } catch (error: Exception) { runOnUiThread { result.error("ethernet", error.message, null) } }
+                }
+            } else if (call.method == "tetheringSettings") {
+                startActivity(Intent("android.settings.TETHER_SETTINGS"))
+                result.success(null)
+            } else if (call.method == "openRootManager") {
                 try {
                     RootAccess.openManager(this)
                     result.success(null)

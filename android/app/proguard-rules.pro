@@ -1,0 +1,1 @@
+-keep class io.github.futpib.iroh_adb.EthernetRoot { public static void main(java.lang.String[]); }

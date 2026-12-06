@@ -206,7 +206,41 @@ the phone and its ADB listener return.
 The service remains reachable through any network that permits Iroh's direct
 or relay traffic. When the phone has no usable network, remote recovery is
 impossible: tethering and modem recovery must run locally on the phone. This
-application currently provides remote ADB, not the cellular/tethering watchdog.
+application includes an optional phone-side Ethernet modem service for that recovery.
+
+## Ethernet modem
+
+On Android 16 or later, open **Ethernet modem** under **Keep available** and
+enable **Keep Ethernet internet available**. Automatic recovery requires a
+root grant to Iroh ADB. Android's own tethering settings remain available for
+manual use without granting the app root.
+
+Connect the dock's host USB-C plug to the phone, a USB-C PD charger to the
+dock's power input, and Ethernet to a router's WAN port or another DHCP client.
+The phone supplies DHCP, DNS, and internet routing through Android's tethering
+service. The app displays external-power status; a connected cable does not
+necessarily mean the dock is powering the phone.
+
+This mode enables mobile data and keeps phone Wi-Fi off. Its separate foreground
+service checks every 15 seconds, restores missing Ethernet tethering with a
+one-minute retry cooldown, and waits for disconnected adapters to return.
+After two minutes without an Android-validated cellular connection while an
+adapter is attached, it briefly disables and re-enables mobile data. Further
+mobile retries are spaced at least five minutes apart while the service runs.
+Recovery can end active data sessions; coverage and carrier availability still
+determine whether internet access can return.
+
+**Start after reboot** applies to both the Iroh and Ethernet services. Ethernet
+mode has its own notification and runs independently of remote ADB. Its settings
+use device-protected storage, and boot/package-replacement receivers resume it.
+Keep the battery-optimization exemption enabled for unattended operation.
+Turning Ethernet mode off stops Ethernet tethering but leaves mobile data on
+and Wi-Fi off. Android force-stop requires opening and enabling the app again.
+
+The root helper invokes Android's tethering API from the installed APK, with a
+bounded process lifetime; it does not install a Magisk module or edit Android's
+routing/firewall configuration directly. Automatic mode currently requires
+Android 16 because the app observes tethered interfaces through its public API.
 
 ## Access control
 

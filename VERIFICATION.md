@@ -77,6 +77,60 @@ The phone now has root recovery, boot startup, and the battery exemption enabled
 Mobile data remains on and Wi-Fi remains off. The desktop companion runs without
 `--usb-serial`, so it cannot mask a failure of phone-side ADB recovery.
 
+## Ethernet modem on the physical phone (2026-12-06)
+
+Installed release APK 0.1.2 on the same rooted POCO F4. A USB-C dock with a
+Realtek RTL8153 Ethernet controller connects to the phone; its Ethernet cable
+connects to a second RTL8153 on the laptop. A wall charger powers the dock.
+No router configuration was changed. The laptop's Wi-Fi remained available,
+so all downstream internet checks explicitly bound traffic to its Ethernet
+interface, `enp44s0u2`.
+
+- Android supplied a DHCP lease and DNS service to the laptop. A DNS query to
+  the phone's Ethernet gateway returned answers, and Ethernet-bound HTTPS
+  returned HTTP 200. A 5,000,000-byte download completed at about 9.8 MB/s;
+  this short transfer is not a maximum-throughput benchmark.
+- Android's tethering state and offload flows showed `eth0` downstream and
+  `rmnet_data1` upstream, later `rmnet_data3` after mobile reconnection.
+  Telephony reported `NR_NSA` and a secondary NR physical
+  channel, establishing active 5G NSA rather than relying on the status icon.
+- Enabling **Keep Ethernet internet available** through the actual app UI
+  started the separate foreground service and displayed the sharing state.
+  The physical screen and external-power status were visually inspected.
+- Stopping Android Ethernet tethering while leaving app recovery enabled
+  produced an actual `UNAVAILABLE` to `TETHERED` transition in Android's log.
+  The app requested recovery and Ethernet-bound HTTPS returned after 4.78
+  seconds without reconfiguring the client.
+- Disabling mobile data through direct Ethernet ADB left `mobile_data2=0`
+  through the 122-second sample. The phone's watchdog restored it and
+  Ethernet-bound HTTPS succeeded after 127.5 seconds. No host command restored
+  mobile data. The app displayed the waiting state during the outage; Iroh ADB
+  also reconnected afterward.
+- Replacing the installed APK resumed both enabled services from persisted
+  settings. Turning Ethernet mode off stopped tethering and its foreground
+  service while the Iroh foreground service remained active. Turning it back
+  on restored internet access.
+- Reconnecting the dock with its wall charger attached changed Android from
+  discharging to externally powered and charging. USB power-supply `online`
+  became 1; the phone reported 100% battery and approximately 33.6 degrees C.
+  This first replug occurred while modem mode was off and does not establish
+  automatic cable recovery.
+- A second physical dock unplug/replug with modem mode enabled was captured
+  continuously: laptop carrier dropped, Ethernet-bound HTTPS failed, and the
+  phone's Ethernet interface index changed from 22 to 23. The app restored
+  tethering and the laptop automatically reacquired its DHCP lease. HTTPS
+  returned about 28 seconds after the first recorded disconnected sample
+  (about 18 seconds after the first carrier-up sample), without any manual
+  recovery command. Charging remained active after reconnection. Iroh ADB
+  recovered too. Ordinary authenticated network ADB succeeded through a fresh
+  host ADB server against the same port-5555 listener; its old direct transport
+  in the original host server remained stale/offline after the replug.
+
+No phone reboot was performed for this feature. Its locked-boot receiver and
+device-protected settings are implemented, but a real reboot of the Ethernet
+service remains untested. Earlier ADB reboot results above do not establish
+Ethernet recovery after reboot.
+
 ## UI and automated checks
 
 - Android 35 x86_64 emulator using hardware-accelerated native Xorg: rendered
@@ -98,19 +152,27 @@ Mobile data remains on and Wi-Fi remains off. The desktop companion runs without
   timeout, manager-launch failure, pending setup after process recreation, and
   revoked access on returning to the main screen. Missing-root, timeout, and
   older root-manager popup behavior were not exercised on this rooted phone.
+- For 0.1.2, all twelve Flutter tests, Flutter analysis, Dart formatting, and
+  `git diff --check` passed. The ARM64 release APK built and was installed.
+  The new widget tests cover enabling without prematurely claiming internet
+  access, native failure, visible mobile/power outages, and the manual fallback
+  on older Android versions. Rust was unchanged for this feature.
 
 ## Limits
 
 - A reboot without an authorized USB host cannot restore a missing TCP ADB
   listener through the non-root app alone. Iroh still starts independently.
-- Physical cable unplug/replug and an extended unattended soak remain untested.
-  Host USB detach simulations did not establish a reliable disconnected state
-  and are not counted as passing cable tests.
+- An extended unattended soak remains untested. The physical dock replug result
+  above covers Ethernet modem recovery; earlier USB ADB detach simulations did
+  not establish a reliable disconnected state and are not counted as cable tests.
 - Root recovery is optional; the physical root-manager flow was tested with
   Magisk 31.1. Other root managers were not physically tested.
 - Paired Wireless debugging/TLS is not the transport used here. Existing
   wireless-debugging settings are preserved.
-- Cellular reconnection and tethering recovery are not implemented by this app.
+- Ethernet recovery requires Android 16 or later and root. It cannot restore
+  internet during a carrier outage, missing coverage, or a hardware failure.
+  Sustained charging under heavy traffic and extended unattended operation
+  have not been measured.
 
 Raw local receipts and screenshots are kept in the ignored `artifacts/`
 directory. Temporary emulator instances, native-display authorization copies,
