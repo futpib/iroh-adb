@@ -263,6 +263,34 @@ while direct network ADB continues to use Android's host authorization.
 The protocol does not expose a general
 TCP proxy or accept a client-selected destination.
 
+The phone bounds connection setup to resist resource exhaustion:
+
+- QUIC Retry before TLS work; at most 8 simultaneous handshakes, each with a
+  10-second deadline. Incoming attempts share a burst of 40 and refill at
+  20 per second, including Retry exchanges. Excess attempts are dropped.
+- At most 16 admitted connections in total and 4 per trusted identity,
+  including incomplete tunnel setup. Each trusted identity also has a burst
+  of 8 new connections, refilling at one per second. Unknown identities never
+  get a per-peer allocation or reach ADB.
+- A 15-second deadline for stream, header, backend connection, and probe
+  completion. Closed connections release their slots even if ADB is silent.
+- One bidirectional stream per connection, no unidirectional streams or
+  datagrams, and 4 MiB send and receive windows per connection. ADB multiplexes
+  shells, file transfers, and scrcpy over its transport as usual.
+
+These limits apply to new connections; active tunnels have no application
+idle deadline. Per-computer limits use authenticated identities, not IP
+addresses, so network handoffs and shared carrier addresses do not trigger IP
+bans. The companion bounds its local tasks and shares retry backoff across
+ADB reconnect attempts: 1, 2, 4, 8, 16, then 30 seconds, resetting after a
+successful tunnel setup. An untrusted-computer rejection waits 30 seconds
+immediately. Retry messages are emitted only when a network attempt fails.
+
+This is application resource protection, not a guarantee of availability
+during a distributed attack. An attacker can still saturate the internet
+connection or consume shared admission capacity. Direct network ADB is
+outside these Iroh limits and retains Android's own authentication.
+
 ## Build and test
 
 Use Flutter 3.47.5, JDK 17, Rust, `cargo-ndk`, the Android ARM64 Rust target,
@@ -286,6 +314,18 @@ variables described below are supplied.
 
 Transport tests cover a real loopback Iroh connection, a 1 MiB payload,
 half-close delivery, and rejection of an untrusted identity before TCP access.
+They also exercise connection limits, stalled setup expiry, slot reclamation,
+continued service to another trusted computer, and shared reconnect backoff.
+To check the installed phone's admission limit with an already trusted identity:
+
+```sh
+IROH_ADB_TEST_PHONE=PHONE_DEVICE_ID \
+IROH_ADB_TEST_STATE="$HOME/.config/iroh-adb" \
+cargo test --test phone -- --ignored
+```
+
+This briefly occupies that computer's setup slots, closes only its test
+connections, then verifies a new probe without restarting the app or phone.
 UI tests check that access cannot start without a peer and malformed IDs
 cannot be saved. These tests do not establish physical phone handoff or reboot
 behavior; those require testing the installed app on the target phone.

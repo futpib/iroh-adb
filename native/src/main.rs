@@ -1,12 +1,16 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
 use iroh::EndpointId;
-use iroh_adb::{ALPN, AdbProtocol, connect_tcp, endpoint, identity, loopback_address, parse_peers};
+use iroh_adb::{
+    AdbProtocol, ClientTunnel, MAX_PEER_CONNECTIONS, endpoint, identity, loopback_address,
+    parse_peers,
+};
 use std::{
     path::PathBuf,
+    sync::Arc,
     time::{Duration, Instant},
 };
-use tokio::{net::TcpListener, process::Command};
+use tokio::{net::TcpListener, process::Command, task::JoinSet};
 
 #[derive(Parser)]
 #[command(
@@ -100,13 +104,17 @@ async fn main() -> Result<()> {
             };
             let usb = usb_serial
                 .map(|serial| tokio::spawn(restore_usb_adb(serial, usb_adb_port, adb_server_port)));
+            let tunnel = Arc::new(ClientTunnel::new(endpoint.clone(), device));
+            let mut connections = JoinSet::new();
             loop {
                 tokio::select! {
                     result = listener.accept() => {
                         let (tcp, _) = result?;
-                        let endpoint = endpoint.clone();
-                        tokio::spawn(async move { if let Err(error) = connect_tcp(&endpoint, device, tcp).await { eprintln!("Tunnel: {error:#}"); } });
+                        if connections.len() >= MAX_PEER_CONNECTIONS { continue; }
+                        let tunnel = tunnel.clone();
+                        connections.spawn(async move { if let Err(error) = tunnel.forward(tcp).await { eprintln!("Tunnel: {error:#}"); } });
                     }
+                    _ = connections.join_next(), if !connections.is_empty() => {}
                     _ = tokio::signal::ctrl_c() => break,
                 }
             }
@@ -120,9 +128,7 @@ async fn main() -> Result<()> {
         }
         Action::Serve { trust, adb_port } => {
             let protocol = AdbProtocol::new(parse_peers(&trust)?, adb_port)?;
-            let router = iroh::protocol::Router::builder(endpoint)
-                .accept(ALPN, protocol)
-                .spawn();
+            let router = protocol.spawn(endpoint);
             println!("{}", router.endpoint().id());
             tokio::signal::ctrl_c().await?;
             router.shutdown().await?;
