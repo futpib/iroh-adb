@@ -16,6 +16,8 @@ class ModemService : Service() {
     private var mobileMissingSince = 0L
     private var nextPrepareAttempt = 0L
     private var preparedOptions = ""
+    private var nextGroAttempt = 0L
+    private var groConfiguration = ""
     @Volatile private var observed = false
     @Volatile private var upstreamNetwork: Network? = null
     private val callback = object : TetheringManager.TetheringEventCallback {
@@ -25,6 +27,7 @@ class ModemService : Service() {
             ModemRecovery.ethernet.tethered = interfaces.filter { it.type == 5 }.map { it.`interface` }
             ModemRecovery.hotspot.tethered = interfaces.filter { it.type == 0 }.map { it.`interface` }
             observed = true
+            ModemRecovery.worker.execute { checkEthernetGro(SystemClock.elapsedRealtime(), ModemRecovery.options(this@ModemService)) }
         }
     }
 
@@ -98,12 +101,14 @@ class ModemService : Service() {
                 else -> "Internet"
             }
             val options = ModemRecovery.options(this)
+            checkEthernetGro(now, options)
+            val preparation = listOf(options.getString("access"), options.getBoolean("disconnectWifi"), options.getBoolean("enableData")).toString()
             val wifi = getSystemService(android.net.wifi.WifiManager::class.java).isWifiEnabled
-            if ((preparedOptions != options.toString() || (options.getBoolean("disconnectWifi") && wifi)) && now >= nextPrepareAttempt) {
+            if ((preparedOptions != preparation || (options.getBoolean("disconnectWifi") && wifi)) && now >= nextPrepareAttempt) {
                 nextPrepareAttempt = now + 60_000
                 if (options.getBoolean("disconnectWifi")) ModemRecovery.command(this, "wifi-off")
                 if (options.getBoolean("enableData")) ModemRecovery.command(this, "data-on")
-                preparedOptions = options.toString()
+                preparedOptions = preparation
             }
             recover("ethernet", now, internet)
             recover("hotspot", now, internet)
@@ -135,6 +140,36 @@ class ModemService : Service() {
             "$label: $state"
         }
         getSystemService(NotificationManager::class.java).notify(2, notification(text))
+    }
+
+    private fun checkEthernetGro(now: Long, options: JSONObject) {
+        val interfaces = ModemRecovery.ethernet.tethered.sorted()
+        val enabled = ModemRecovery.enabled(this, "ethernet") && options.getString("access") == "root" && options.getBoolean("disableEthernetGro")
+        val configuration = "$enabled:$interfaces"
+        if (groConfiguration != configuration) {
+            groConfiguration = configuration
+            nextGroAttempt = 0
+            ModemRecovery.groInterfaces = emptyList()
+            ModemRecovery.groError = ""
+        }
+        if (!enabled || interfaces.isEmpty() || now < nextGroAttempt) return
+        nextGroAttempt = now + 60_000
+        val applied = mutableListOf<String>()
+        try {
+            for (iface in interfaces) {
+                ModemCommands.run(applicationInfo.sourceDir, "ethernet-gro-off", iface, true)
+                applied.add(iface)
+            }
+            if (ModemRecovery.groInterfaces != applied || ModemRecovery.groError.isNotEmpty())
+                android.util.Log.i("IrohADB", "Ethernet GRO disabled and verified on ${applied.joinToString()}")
+            ModemRecovery.groInterfaces = applied
+            ModemRecovery.groError = ""
+            nextGroAttempt = now + 15_000
+        } catch (failure: Exception) {
+            ModemRecovery.groInterfaces = applied
+            ModemRecovery.groError = "Ethernet GRO workaround failed: ${failure.message}"
+            android.util.Log.w("IrohADB", ModemRecovery.groError, failure)
+        }
     }
 
     private fun notification(text: String): Notification {

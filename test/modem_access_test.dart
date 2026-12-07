@@ -97,4 +97,69 @@ void main() {
     expect(calls, isNot(contains('checkRoot')));
     await tester.pumpWidget(const SizedBox());
   });
+
+  for (final access in ['manual', 'shizuku']) {
+    testWidgets('$access keeps GRO workaround off without requesting root', (
+      tester,
+    ) async {
+      (data['modem'] as Map)['access'] = access;
+      await open(tester);
+      await tester.scrollUntilVisible(find.text('Disable Ethernet GRO'), 300);
+      final toggle = tester.widget<SwitchListTile>(
+        find.ancestor(
+          of: find.text('Disable Ethernet GRO'),
+          matching: find.byType(SwitchListTile),
+        ),
+      );
+      expect(toggle.value, isFalse);
+      expect(toggle.onChanged, isNull);
+      expect(saved, isEmpty);
+      expect(calls, isNot(contains('checkRoot')));
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('GRO workaround is opt in and leaves mobile options unchanged', (
+    tester,
+  ) async {
+    (data['modem'] as Map)['access'] = 'root';
+    data['rootAccess'] = {'status': 'granted'};
+    await open(tester);
+    await tester.scrollUntilVisible(find.text('Disable Ethernet GRO'), 300);
+    await tester.tap(find.text('Disable Ethernet GRO'));
+    await tester.pumpAndSettle();
+    expect(saved.single['disableEthernetGro'], isTrue);
+    expect(saved.single['disconnectWifi'], isFalse);
+    expect(saved.single['enableData'], isFalse);
+    expect(saved.single['retryData'], isFalse);
+    expect(data['root'], isFalse);
+    (data['modem'] as Map)['groError'] =
+        'Ethernet GRO workaround failed: ethtool unavailable';
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.textContaining('ethtool unavailable'));
+    expect(find.textContaining('ethtool unavailable'), findsOneWidget);
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('switching to Shizuku disables GRO enforcement', (tester) async {
+    (data['modem'] as Map).addAll(<String, dynamic>{
+      'access': 'root',
+      'disableEthernetGro': true,
+    });
+    ((data['modem'] as Map)['shizuku'] as Map)['granted'] = true;
+    data['rootAccess'] = {'status': 'granted'};
+    await open(tester);
+    await tester.tap(find.byType(DropdownButtonFormField<String>));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Shizuku · no root required').last);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('Use this method'));
+    await tester.tap(find.text('Use this method'));
+    await tester.pumpAndSettle();
+    expect(saved.single['access'], 'shizuku');
+    expect(saved.single['disableEthernetGro'], isFalse);
+    expect(calls, isNot(contains('checkRoot')));
+    await tester.pumpWidget(const SizedBox());
+  });
 }

@@ -27,6 +27,8 @@ object ModemRecovery {
     @Volatile var upstream = ""
     @Volatile var mobileError = ""
     @Volatile var mobileRecoveries = 0
+    @Volatile var groInterfaces = emptyList<String>()
+    @Volatile var groError = ""
     fun enabled(context: Context, mode: String) = AppState.prefs(context).getBoolean(mode, false)
     fun enabled(context: Context) = enabled(context, "ethernet") || enabled(context, "hotspot")
     fun output(mode: String) = if (mode == "ethernet") ethernet else hotspot
@@ -43,12 +45,17 @@ object ModemRecovery {
             .put("disconnectWifi", prefs.getBoolean("modemDisconnectWifi", false))
             .put("enableData", prefs.getBoolean("modemEnableData", false))
             .put("retryData", prefs.getBoolean("modemRetryData", false))
+            .put("disableEthernetGro", prefs.getBoolean("modemDisableEthernetGro", false))
     }
 
     fun saveOptions(context: Context, value: JSONObject) {
         val access = value.getString("access")
         require(access in setOf("manual", "root", "shizuku"))
         val previous = options(context).getString("access")
+        val disableGro = access == "root" && value.optBoolean("disableEthernetGro", false)
+        if (disableGro && !options(context).getBoolean("disableEthernetGro")) {
+            check(RootAccess.status == "granted") { "Verify root access before enabling the Ethernet GRO workaround" }
+        }
         if (access != previous && enabled(context)) {
             require(access != "manual") { "Switch off automatic Ethernet and Hotspot recovery before choosing manual control" }
             if (access == "shizuku") check(ShizukuAccess.snapshot(context).getBoolean("granted")) { "Allow Shizuku access before switching an active modem" }
@@ -57,7 +64,9 @@ object ModemRecovery {
         check(AppState.prefs(context).edit().putString("modemAccess", access)
             .putBoolean("modemDisconnectWifi", value.getBoolean("disconnectWifi"))
             .putBoolean("modemEnableData", value.getBoolean("enableData"))
-            .putBoolean("modemRetryData", value.getBoolean("retryData")).commit())
+            .putBoolean("modemRetryData", value.getBoolean("retryData"))
+            .putBoolean("modemDisableEthernetGro", disableGro).commit())
+        if (!disableGro) { groInterfaces = emptyList(); groError = "" }
     }
 
     @Synchronized fun hotspotConfig(context: Context): JSONObject {
@@ -91,6 +100,7 @@ object ModemRecovery {
     fun status(context: Context): JSONObject {
         val battery = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
         return options(context).put("mobile", mobile).put("upstream", upstream).put("error", mobileError).put("recoveries", mobileRecoveries)
+            .put("groInterfaces", JSONArray(groInterfaces)).put("groError", groError)
             .put("shizuku", ShizukuAccess.snapshot(context))
             .put("powered", (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
             .put("battery", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1)

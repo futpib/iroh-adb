@@ -93,6 +93,7 @@ class _ModemAccessPageState extends State<ModemAccessPage>
     data = await control.saveModemOptions({
       ...?data['modem'] as Map<String, dynamic>?,
       key: value,
+      if (key == 'access' && value != 'root') 'disableEthernetGro': false,
     });
   });
 
@@ -236,6 +237,39 @@ class _ModemAccessPageState extends State<ModemAccessPage>
             padding: EdgeInsets.all(16),
             child: Text(
               'Turning these options off stops enforcement. It does not undo previous Wi-Fi or mobile-data changes. The phone is never rebooted.',
+            ),
+          ),
+          const SectionHeading('Ethernet compatibility'),
+          SwitchListTile(
+            title: const Text('Disable Ethernet GRO'),
+            subtitle: const Text(
+              'Optional workaround for Ethernet forwarding crashes on some kernels. Requires root modem access. May increase CPU use.',
+            ),
+            value: modem['disableEthernetGro'] == true,
+            onChanged:
+                busy ||
+                    current != 'root' ||
+                    access != current ||
+                    ((data['rootAccess'] as Map?)?['status'] != 'granted' &&
+                        modem['disableEthernetGro'] != true)
+                ? null
+                : (value) => save('disableEthernetGro', value),
+          ),
+          if (modem['disableEthernetGro'] == true)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                (modem['groError'] as String? ?? '').isNotEmpty
+                    ? modem['groError'] as String
+                    : (modem['groInterfaces'] as List? ?? []).isNotEmpty
+                    ? 'GRO disabled on ${(modem['groInterfaces'] as List).join(', ')}.'
+                    : 'Waiting for automatic Ethernet recovery and a connected adapter.',
+              ),
+            ),
+          const Padding(
+            padding: EdgeInsets.all(16),
+            child: Text(
+              'Reapplied while automatic Ethernet recovery is enabled, including after adapter reconnects and reboots with Start after reboot enabled. Turning this off stops enforcement; reconnect or reboot to restore the adapter’s default. Other modem modes work without root.',
             ),
           ),
         ],

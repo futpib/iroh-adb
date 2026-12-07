@@ -271,6 +271,19 @@ sessions. Coverage, carrier policy, and hardware still determine availability.
 The app never reboots the phone. Turning off one output leaves the other and
 Iroh running.
 
+**Modem access → Disable Ethernet GRO** is an optional workaround for kernel
+crashes while forwarding aggregated Ethernet packets. It defaults off and is
+available only with root modem access; manual tethering, Shizuku, and the Iroh
+tunnel remain usable without root. The phone must provide `ethtool`. The service
+disables only receive aggregation on Android-reported tethered Ethernet
+interfaces and verifies the result. It checks again every 15 seconds, reapplies
+after adapter reconnects, and resumes before unlock after reboot when automatic
+Ethernet recovery and **Start after reboot** are enabled. Failures appear in
+Modem access without stopping normal tethering recovery. This can increase CPU
+use and does not address every cause of connection loss. Disabling the option
+or switching away from root stops enforcement; reconnecting the adapter or
+rebooting restores its driver default.
+
 **Start after reboot** resumes enabled services using device-protected settings.
 Non-root Shizuku must be restarted separately. Package updates resume enabled
 services regardless of the boot option. Keep the battery-optimization exemption
