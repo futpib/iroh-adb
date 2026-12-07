@@ -1,2 +1,4 @@
 -keep class io.github.futpib.iroh_adb.ModemRoot { public static void main(java.lang.String[]); }
+-keep class io.github.futpib.iroh_adb.UsbDockRoot { public static void main(java.lang.String[]); }
+-keep class io.github.futpib.iroh_adb.AdbAuthorization { public static void main(java.lang.String[]); }
 -keep class io.github.futpib.iroh_adb.ShizukuModemService { public <init>(android.content.Context); }

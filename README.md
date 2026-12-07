@@ -148,6 +148,20 @@ the app its requested battery-optimization exemption for unattended use.
 An explicit Android force-stop remains an intentional stop and requires
 opening the app again.
 
+Tap a **Trusted computer** to manage its ADB authorization. Without root, connect
+the computer and select **Always allow from this computer** in Android's debugging
+prompt. Android stores that authorization across reboots. With optional root,
+paste the computer's `~/.android/adbkey.pub` and choose **Approve and remember key**
+while its connection request is pending. The app uses Android's authorization
+service and verifies both key stores; it never edits `adb_keys` directly.
+**Check Android authorization** refreshes the last verified state. **Revoke ADB key**
+removes that grant through Android and disconnects the computer. Removing a trusted
+computer also revokes a key managed here and requires root for that operation.
+Android's own revocation and expiration policy remain effective: stored keys are
+never automatically reauthorized. An ADB grant made outside this app can be revoked
+in Android Developer options. Only public keys are stored in device-protected app
+settings; private keys stay on the computer.
+
 ## Run the companion continuously on Linux
 
 For a source installation, install the supplied user service:
@@ -287,6 +301,16 @@ Modem access without stopping normal tethering recovery. This can increase CPU
 use and does not address every cause of connection loss. Disabling the option
 or switching away from root stops enforcement; reconnecting the adapter or
 rebooting restores its driver default.
+
+**Modem access → Recover USB dock after reboot** is a separate, opt-in root
+workaround for USB-C docks that remain in charging/device mode after boot. With
+automatic Ethernet recovery enabled, it waits at least 30 seconds after boot,
+checks that no USB peripherals are already enumerated, and requests the host role
+on a connected dual-role Type-C port. It restores automatic role negotiation after
+two seconds, with a separate eight-second fallback if the helper is interrupted.
+It attempts at most one reset per boot; toggle the option off and on to retry.
+This can interrupt USB connections. **Start after reboot** must be enabled for
+unattended recovery; manual and Shizuku modes never run this workaround.
 
 **Start after reboot** resumes enabled services using device-protected settings.
 Non-root Shizuku must be restarted separately. Package updates resume enabled

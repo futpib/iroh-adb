@@ -9,9 +9,10 @@ import java.util.concurrent.TimeUnit;
 public final class ModemCommands {
     public static String run(String apk, String action, String configuration, boolean root) throws Exception {
         if (!Set.of("ethernet-start", "ethernet-stop", "hotspot-start", "hotspot-stop", "hotspot-status",
-                "hotspot-validate", "wifi-off", "data-on", "mobile", "ethernet-gro-off").contains(action))
+                "hotspot-validate", "wifi-off", "data-on", "mobile", "ethernet-gro-off", "usb-dock-recover").contains(action))
             throw new IllegalArgumentException("Unknown modem action");
         if (configuration.length() > 4096) throw new IllegalArgumentException("Configuration is too large");
+        if (action.equals("usb-dock-recover") && !root) throw new IllegalArgumentException("USB dock recovery requires root modem access");
         if (action.equals("ethernet-gro-off")) {
             if (!root) throw new IllegalArgumentException("The Ethernet GRO workaround requires root modem access");
             if (!configuration.matches("[A-Za-z0-9_][A-Za-z0-9_.:-]{0,14}"))
@@ -22,6 +23,7 @@ public final class ModemCommands {
             case "wifi-off" -> "svc wifi disable";
             case "data-on" -> "svc data enable";
             case "mobile" -> "svc data disable; sleep 2; svc data enable";
+            case "usb-dock-recover" -> "export CLASSPATH='" + apk.replace("'", "'\\''") + "'; exec /system/bin/app_process / io.github.futpib.iroh_adb.UsbDockRoot";
             default -> "export CLASSPATH='" + apk.replace("'", "'\\''") + "'; exec /system/bin/app_process / io.github.futpib.iroh_adb.ModemRoot " + action;
         };
         Process process = new ProcessBuilder(root ? "su" : "sh", "-c", command).redirectErrorStream(true).start();

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import 'control.dart';
+import 'adb_authorization.dart';
 import 'modem.dart';
 import 'root_setup.dart';
 import 'ui.dart';
@@ -219,8 +220,10 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       context: context,
       builder: (context) => AlertDialog(
         title: Text('Remove ${peer['name']}?'),
-        content: const Text(
-          'The tunnel restarts to close existing connections. This computer will no longer be able to connect.',
+        content: Text(
+          (state?['adbAuthorizations'] as Map?)?[peer['id']] != null
+              ? 'The tunnel closes this computer’s connections. Its managed ADB key is also revoked in Android using root.'
+              : 'The tunnel closes this computer’s connections and removes its Iroh trust. ADB grants approved separately in Android can be revoked in Developer options.',
         ),
         actions: [
           TextButton(
@@ -461,6 +464,20 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
           child: ListTile(
             leading: const Icon(Icons.computer),
             title: Text(peer['name']),
+            onTap: busy
+                ? null
+                : () async {
+                    await Navigator.push<void>(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => AdbAuthorizationPage(
+                          initialState: data,
+                          peer: peer,
+                        ),
+                      ),
+                    );
+                    await refresh();
+                  },
             subtitle: Text(
               peer['id'],
               style: mono,

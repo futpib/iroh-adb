@@ -18,6 +18,7 @@ class ModemService : Service() {
     private var preparedOptions = ""
     private var nextGroAttempt = 0L
     private var groConfiguration = ""
+    private var nextDockAttempt = 0L
     @Volatile private var observed = false
     @Volatile private var upstreamNetwork: Network? = null
     private val callback = object : TetheringManager.TetheringEventCallback {
@@ -101,6 +102,7 @@ class ModemService : Service() {
                 else -> "Internet"
             }
             val options = ModemRecovery.options(this)
+            checkUsbDock(now, options)
             checkEthernetGro(now, options)
             val preparation = listOf(options.getString("access"), options.getBoolean("disconnectWifi"), options.getBoolean("enableData")).toString()
             val wifi = getSystemService(android.net.wifi.WifiManager::class.java).isWifiEnabled
@@ -140,6 +142,34 @@ class ModemService : Service() {
             "$label: $state"
         }
         getSystemService(NotificationManager::class.java).notify(2, notification(text))
+    }
+
+    private fun checkUsbDock(now: Long, options: JSONObject) {
+        if (!ModemRecovery.enabled(this, "ethernet") || options.getString("access") != "root" || !options.getBoolean("recoverUsbDock")) return
+        if (ModemRecovery.ethernet.tethered.isNotEmpty()) {
+            ModemRecovery.dockStatus = "Ethernet adapter connected"
+            ModemRecovery.dockError = ""
+            return
+        }
+        if (now < 30_000 || now < nextDockAttempt) return
+        nextDockAttempt = now + 60_000
+        try {
+            val boot = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)
+            check(boot >= 0) { "Could not identify this boot; USB role reset skipped" }
+            val prefs = AppState.prefs(this)
+            if (prefs.getInt("usbDockAttemptBoot", -1) == boot) return
+            check(prefs.edit().putInt("usbDockAttemptBoot", boot).commit())
+            val result = ModemCommands.run(applicationInfo.sourceDir, "usb-dock-recover", "", true)
+            val value = JSONObject(result.lineSequence().last { it.startsWith("{") })
+            ModemRecovery.dockStatus = value.getString("message")
+            if (value.getBoolean("attempted")) {
+                android.util.Log.i("IrohADB", ModemRecovery.dockStatus)
+            } else check(prefs.edit().remove("usbDockAttemptBoot").commit())
+            ModemRecovery.dockError = ""
+        } catch (failure: Exception) {
+            ModemRecovery.dockError = "USB dock recovery failed: ${failure.message}"
+            android.util.Log.w("IrohADB", ModemRecovery.dockError, failure)
+        }
     }
 
     private fun checkEthernetGro(now: Long, options: JSONObject) {

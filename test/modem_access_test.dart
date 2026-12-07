@@ -146,6 +146,7 @@ void main() {
     (data['modem'] as Map).addAll(<String, dynamic>{
       'access': 'root',
       'disableEthernetGro': true,
+      'recoverUsbDock': true,
     });
     ((data['modem'] as Map)['shizuku'] as Map)['granted'] = true;
     data['rootAccess'] = {'status': 'granted'};
@@ -159,7 +160,56 @@ void main() {
     await tester.pumpAndSettle();
     expect(saved.single['access'], 'shizuku');
     expect(saved.single['disableEthernetGro'], isFalse);
+    expect(saved.single['recoverUsbDock'], isFalse);
     expect(calls, isNot(contains('checkRoot')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets(
+    'USB dock recovery is opt in and independent of GRO and mobile data',
+    (tester) async {
+      (data['modem'] as Map)['access'] = 'root';
+      data['rootAccess'] = {'status': 'granted'};
+      await open(tester);
+      await tester.scrollUntilVisible(
+        find.text('Recover USB dock after reboot'),
+        300,
+      );
+      final toggle = tester.widget<SwitchListTile>(
+        find.ancestor(
+          of: find.text('Recover USB dock after reboot'),
+          matching: find.byType(SwitchListTile),
+        ),
+      );
+      expect(toggle.value, isFalse);
+      await tester.tap(find.text('Recover USB dock after reboot'));
+      await tester.pumpAndSettle();
+      expect(saved.single['recoverUsbDock'], isTrue);
+      expect(saved.single['disableEthernetGro'], isNot(true));
+      expect(saved.single['retryData'], isFalse);
+      expect(data['root'], isFalse);
+      await tester.pumpWidget(const SizedBox());
+    },
+  );
+
+  testWidgets('USB dock recovery cannot be enabled through Shizuku', (
+    tester,
+  ) async {
+    (data['modem'] as Map)['access'] = 'shizuku';
+    await open(tester);
+    await tester.scrollUntilVisible(
+      find.text('Recover USB dock after reboot'),
+      300,
+    );
+    final toggle = tester.widget<SwitchListTile>(
+      find.ancestor(
+        of: find.text('Recover USB dock after reboot'),
+        matching: find.byType(SwitchListTile),
+      ),
+    );
+    expect(toggle.onChanged, isNull);
+    expect(calls, isNot(contains('checkRoot')));
+    expect(saved, isEmpty);
     await tester.pumpWidget(const SizedBox());
   });
 }

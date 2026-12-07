@@ -14,7 +14,16 @@ class MainActivity : FlutterActivity() {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method in setOf("setModem", "saveHotspot", "refreshHotspot", "saveModemOptions")) {
+            if (call.method == "adbAuthorization") {
+                AppState.worker.execute {
+                    try {
+                        val value = JSONObject(call.arguments as String)
+                        AdbAuthorizations.change(this, value.getString("action"), value.getString("peerId"), value.optString("key"))
+                        val snapshot = AppState.snapshot(this).toString()
+                        runOnUiThread { result.success(snapshot) }
+                    } catch (error: Exception) { runOnUiThread { result.error("adb_authorization", error.message, null) } }
+                }
+            } else if (call.method in setOf("setModem", "saveHotspot", "refreshHotspot", "saveModemOptions")) {
                 if (Build.VERSION.SDK_INT >= 33 && call.method == "setModem") requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                 RootAccess.worker.execute {
                     try {

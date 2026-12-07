@@ -94,6 +94,7 @@ class _ModemAccessPageState extends State<ModemAccessPage>
       ...?data['modem'] as Map<String, dynamic>?,
       key: value,
       if (key == 'access' && value != 'root') 'disableEthernetGro': false,
+      if (key == 'access' && value != 'root') 'recoverUsbDock': false,
     });
   });
 
@@ -240,6 +241,32 @@ class _ModemAccessPageState extends State<ModemAccessPage>
             ),
           ),
           const SectionHeading('Ethernet compatibility'),
+          SwitchListTile(
+            title: const Text('Recover USB dock after reboot'),
+            subtitle: const Text(
+              'Optional root workaround for docks that boot into charging-only mode. Tries one USB role reset per boot when no USB devices are detected, then restores automatic negotiation. Can interrupt a USB connection.',
+            ),
+            value: modem['recoverUsbDock'] == true,
+            onChanged:
+                busy ||
+                    current != 'root' ||
+                    access != current ||
+                    ((data['rootAccess'] as Map?)?['status'] != 'granted' &&
+                        modem['recoverUsbDock'] != true)
+                ? null
+                : (value) => save('recoverUsbDock', value),
+          ),
+          if (modem['recoverUsbDock'] == true)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                (modem['dockError'] as String? ?? '').isNotEmpty
+                    ? modem['dockError'] as String
+                    : (modem['dockStatus'] as String? ?? '').isNotEmpty
+                    ? modem['dockStatus'] as String
+                    : 'Waiting for automatic Ethernet recovery. Start after reboot must be enabled for unattended recovery.',
+              ),
+            ),
           SwitchListTile(
             title: const Text('Disable Ethernet GRO'),
             subtitle: const Text(

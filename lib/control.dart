@@ -12,6 +12,17 @@ class Control {
       );
   Future<void> batterySettings() => channel.invokeMethod('batterySettings');
   Future<void> developerSettings() => channel.invokeMethod('developerSettings');
+  Future<Map<String, dynamic>> adbAuthorization(
+    String action,
+    String peerId, {
+    String key = '',
+  }) async => jsonDecode(
+    await channel.invokeMethod<String>(
+          'adbAuthorization',
+          jsonEncode({'action': action, 'peerId': peerId, 'key': key}),
+        ) ??
+        '{}',
+  );
   Future<Map<String, dynamic>> checkRoot({bool setup = false}) async =>
       jsonDecode(
         await channel.invokeMethod<String>('checkRoot', setup) ?? '{}',
