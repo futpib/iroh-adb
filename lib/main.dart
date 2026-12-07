@@ -222,7 +222,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
         title: Text('Remove ${peer['name']}?'),
         content: Text(
           (state?['adbAuthorizations'] as Map?)?[peer['id']] != null
-              ? 'The tunnel closes this computer’s connections. Its managed ADB key is also revoked in Android using root.'
+              ? 'The tunnel closes this computer’s connections. Its managed ADB key is also revoked using root. All ADB sessions briefly disconnect; other computers keep their authorizations and can reconnect.'
               : 'The tunnel closes this computer’s connections and removes its Iroh trust. ADB grants approved separately in Android can be revoked in Developer options.',
         ),
         actions: [

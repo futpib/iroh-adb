@@ -155,8 +155,11 @@ paste the computer's `~/.android/adbkey.pub` and choose **Approve and remember k
 while its connection request is pending. The app uses Android's authorization
 service and verifies both key stores; it never edits `adb_keys` directly.
 **Check Android authorization** refreshes the last verified state. **Revoke ADB key**
-removes that grant through Android and disconnects the computer. Removing a trusted
-computer also revokes a key managed here and requires root for that operation.
+briefly stops Android debugging before removing that grant, then restores the
+previous debugging settings. This prevents late disconnect events from restoring
+the revoked key. Other ADB sessions reconnect using their existing grants; internet
+tethering stays active. Removing a trusted computer also revokes a key managed here
+and requires root for that operation.
 Android's own revocation and expiration policy remain effective: stored keys are
 never automatically reauthorized. An ADB grant made outside this app can be revoked
 in Android Developer options. Only public keys are stored in device-protected app

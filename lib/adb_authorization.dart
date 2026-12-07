@@ -46,7 +46,7 @@ class _AdbAuthorizationPageState extends State<AdbAuthorizationPage> {
         builder: (context) => AlertDialog(
           title: const Text('Revoke ADB authorization?'),
           content: Text(
-            'Android will disconnect ${widget.peer['name']} and forget its ADB key. Iroh trust remains, but ADB access will require a new approval. This grant will not be restored after reboot.',
+            'Android will briefly disconnect all ADB sessions, then forget the ADB key for ${widget.peer['name']}. Other computers keep their authorizations and can reconnect. Iroh trust remains, but this computer will require a new ADB approval. Internet tethering stays active.',
           ),
           actions: [
             TextButton(
