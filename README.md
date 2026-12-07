@@ -240,8 +240,10 @@ router address, country, or trusted-computer identity. Ethernet waits for an
 adapter to return. Hotspot stays on without clients. Both can coexist where
 supported by the phone. Android supplies DHCP, DNS, and routing.
 
-Hotspot settings include an editable network name, generated WPA2 password,
+Hotspot settings include an editable network name, saved WPA2 password,
 Automatic/2.4/5 GHz band selection, and Automatic or a supported fixed channel.
+The password is generated once for a new configuration and retained across
+service restarts and reboots unless you change it.
 New configurations default to automatic band and channel selection. The channel
 list comes from Android, including its country/driver restrictions. If the list
 is unavailable, enable Hotspot once and reopen settings. Saved selections are
@@ -250,7 +252,9 @@ before stopping an existing hotspot when Android's channel list is available.
 The app reports the actual channel, channel width, Wi-Fi standard, and client
 count, including a mismatch if Android selects a different channel. Driver
 channel selection is restricted to the requested channel where supported,
-retaining automatic bandwidth selection. Changing settings while enabled
+retaining automatic bandwidth selection. Fixed channels are also stored as
+explicit Android channels, preventing automatic band selection from adding a
+2.4 GHz fallback to a saved 5 GHz channel. Changing settings while enabled
 restarts only the hotspot. The connection QR code uses the saved credentials;
 manual mode directs users to Android's settings rather than displaying an
 unapplied configuration.

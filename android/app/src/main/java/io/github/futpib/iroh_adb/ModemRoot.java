@@ -128,10 +128,11 @@ public final class ModemRoot {
         SoftApConfiguration.Builder builder = new SoftApConfiguration.Builder();
         builder.getClass().getMethod("setSsid", String.class).invoke(builder, ssid);
         builder.getClass().getMethod("setPassphrase", String.class, int.class).invoke(builder, password, SoftApConfiguration.SECURITY_TYPE_WPA2_PSK);
-        if (channel == 0 || acsSupported) {
-            builder.getClass().getMethod("setBand", int.class).invoke(builder, selectedBand);
-            if (channel != 0) builder.getClass().getMethod("setAllowedAcsChannels", int.class, int[].class).invoke(builder, selectedBand, new int[]{channel});
-        } else builder.getClass().getMethod("setChannel", int.class, int.class).invoke(builder, channel, selectedBand);
+        if (channel == 0) builder.getClass().getMethod("setBand", int.class).invoke(builder, selectedBand);
+        else {
+            builder.getClass().getMethod("setChannel", int.class, int.class).invoke(builder, channel, selectedBand);
+            if (acsSupported) builder.getClass().getMethod("setAllowedAcsChannels", int.class, int[].class).invoke(builder, selectedBand, new int[]{channel});
+        }
         builder.getClass().getMethod("setAutoShutdownEnabled", boolean.class).invoke(builder, false);
         return builder.build();
     }
