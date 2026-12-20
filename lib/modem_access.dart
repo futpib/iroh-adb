@@ -95,6 +95,7 @@ class _ModemAccessPageState extends State<ModemAccessPage>
       key: value,
       if (key == 'access' && value != 'root') 'disableEthernetGro': false,
       if (key == 'access' && value != 'root') 'recoverUsbDock': false,
+      if (key == 'access' && value != 'root') 'recoverCharging': false,
     });
   });
 
@@ -104,6 +105,14 @@ class _ModemAccessPageState extends State<ModemAccessPage>
     final current = modem['access'] as String? ?? 'manual';
     final access = selection ?? current;
     final shizuku = modem['shizuku'] as Map? ?? {};
+    final chargingStatus = modem['chargingStatus'] as String? ?? '';
+    final chargingEvent = modem['chargingEvent'] as String? ?? '';
+    bool canToggleRootOption(String key) =>
+        !busy &&
+        current == 'root' &&
+        access == current &&
+        ((data['rootAccess'] as Map?)?['status'] == 'granted' ||
+            modem[key] == true);
     return Scaffold(
       appBar: AppBar(title: const Text('Modem access')),
       body: ListView(
@@ -240,6 +249,29 @@ class _ModemAccessPageState extends State<ModemAccessPage>
               'Turning these options off stops enforcement. It does not undo previous Wi-Fi or mobile-data changes. The phone is never rebooted.',
             ),
           ),
+          const SectionHeading('Dock charging'),
+          SwitchListTile(
+            title: const Text('Recover USB dock charging'),
+            subtitle: const Text(
+              'With Ethernet or Hotspot enabled, retry USB Power Delivery if the battery keeps draining below 55%. Requires root and a compatible dock. Can briefly disconnect Ethernet and other USB devices.',
+            ),
+            value: modem['recoverCharging'] == true,
+            onChanged: canToggleRootOption('recoverCharging')
+                ? (value) => save('recoverCharging', value)
+                : null,
+          ),
+          if (modem['recoverCharging'] == true)
+            Padding(
+              padding: const EdgeInsets.all(16),
+              child: Text(
+                [
+                  chargingStatus.isEmpty
+                      ? 'Waiting for automatic Ethernet or Hotspot recovery.'
+                      : chargingStatus,
+                  if (chargingEvent.isNotEmpty) chargingEvent,
+                ].join('\n'),
+              ),
+            ),
           const SectionHeading('Ethernet compatibility'),
           SwitchListTile(
             title: const Text('Recover USB dock after reboot'),
@@ -247,14 +279,9 @@ class _ModemAccessPageState extends State<ModemAccessPage>
               'Optional root workaround for docks that boot into charging-only mode. Tries one USB role reset per boot when no USB devices are detected, then restores automatic negotiation. Can interrupt a USB connection.',
             ),
             value: modem['recoverUsbDock'] == true,
-            onChanged:
-                busy ||
-                    current != 'root' ||
-                    access != current ||
-                    ((data['rootAccess'] as Map?)?['status'] != 'granted' &&
-                        modem['recoverUsbDock'] != true)
-                ? null
-                : (value) => save('recoverUsbDock', value),
+            onChanged: canToggleRootOption('recoverUsbDock')
+                ? (value) => save('recoverUsbDock', value)
+                : null,
           ),
           if (modem['recoverUsbDock'] == true)
             Padding(
@@ -273,14 +300,9 @@ class _ModemAccessPageState extends State<ModemAccessPage>
               'Optional workaround for Ethernet forwarding crashes on some kernels. Requires root modem access. May increase CPU use.',
             ),
             value: modem['disableEthernetGro'] == true,
-            onChanged:
-                busy ||
-                    current != 'root' ||
-                    access != current ||
-                    ((data['rootAccess'] as Map?)?['status'] != 'granted' &&
-                        modem['disableEthernetGro'] != true)
-                ? null
-                : (value) => save('disableEthernetGro', value),
+            onChanged: canToggleRootOption('disableEthernetGro')
+                ? (value) => save('disableEthernetGro', value)
+                : null,
           ),
           if (modem['disableEthernetGro'] == true)
             Padding(

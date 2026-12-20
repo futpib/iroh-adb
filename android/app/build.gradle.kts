@@ -73,6 +73,7 @@ val nativeLock = file("../../Cargo.lock").readText()
 val verifierVersion = Regex("name = \"rustls-platform-verifier-android\"\\nversion = \"([^\"]+)\"")
     .find(nativeLock)?.groupValues?.get(1) ?: error("Missing Android verifier dependency")
 dependencies {
+    testImplementation("junit:junit:4.13.2")
     implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")

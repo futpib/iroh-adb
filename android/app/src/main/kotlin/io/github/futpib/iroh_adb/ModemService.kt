@@ -2,6 +2,7 @@ package io.github.futpib.iroh_adb
 
 import android.app.*
 import android.content.Intent
+import android.content.IntentFilter
 import android.net.*
 import android.os.*
 import org.json.JSONObject
@@ -19,6 +20,7 @@ class ModemService : Service() {
     private var nextGroAttempt = 0L
     private var groConfiguration = ""
     private var nextDockAttempt = 0L
+    private var chargingWatchdog: ChargingWatchdog? = null
     @Volatile private var observed = false
     @Volatile private var upstreamNetwork: Network? = null
     private val callback = object : TetheringManager.TetheringEventCallback {
@@ -81,9 +83,12 @@ class ModemService : Service() {
     }
 
     private fun checkHealth() {
-        if (!ModemRecovery.enabled(this) || !observed) return
+        if (!ModemRecovery.enabled(this)) return
         try {
             val now = SystemClock.elapsedRealtime()
+            val options = ModemRecovery.options(this)
+            checkCharging(now, options)
+            if (!observed) return
             val cm = getSystemService(ConnectivityManager::class.java)
             val mobile = cm.allNetworks.any {
                 val capabilities = cm.getNetworkCapabilities(it)
@@ -101,7 +106,6 @@ class ModemService : Service() {
                 upstream.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "Ethernet"
                 else -> "Internet"
             }
-            val options = ModemRecovery.options(this)
             checkUsbDock(now, options)
             checkEthernetGro(now, options)
             val preparation = listOf(options.getString("access"), options.getBoolean("disconnectWifi"), options.getBoolean("enableData")).toString()
@@ -142,6 +146,46 @@ class ModemService : Service() {
             "$label: $state"
         }
         getSystemService(NotificationManager::class.java).notify(2, notification(text))
+    }
+
+    private fun checkCharging(now: Long, options: JSONObject) {
+        if (options.getString("access") != "root" || !options.getBoolean("recoverCharging")) {
+            chargingWatchdog = null
+            return
+        }
+        try {
+            val prefs = AppState.prefs(this)
+            val watchdog = chargingWatchdog ?: run {
+                val boot = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT)
+                val retryAt = if (prefs.getInt("chargingAttemptBoot", -1) == boot) prefs.getLong("chargingRetryAt", 0L) else 0L
+                ChargingWatchdog(retryAt).also { chargingWatchdog = it }
+            }
+            val battery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val raw = battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = battery?.getIntExtra(BatteryManager.EXTRA_SCALE, 0) ?: 0
+            val level = if (scale > 0 && raw in 0..scale) raw * 100 / scale else -1
+            val state = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
+            val draining = state == BatteryManager.BATTERY_STATUS_DISCHARGING || state == BatteryManager.BATTERY_STATUS_NOT_CHARGING
+            val charging = state == BatteryManager.BATTERY_STATUS_CHARGING || state == BatteryManager.BATTERY_STATUS_FULL
+            watchdog.sample(now, level, draining, charging, { event ->
+                android.util.Log.i("IrohADB", event)
+                val time = java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')
+                prefs.edit().putString("chargingEvent", "$time · $event").apply()
+            }) {
+                val boot = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT)
+                check(prefs.edit().putInt("chargingAttemptBoot", boot).putLong("chargingRetryAt", watchdog.nextAttempt).commit()) {
+                    "Could not save the USB PD reset cooldown"
+                }
+                ModemCommands.run(applicationInfo.sourceDir, "usb-charge-recover", "", true)
+            }
+            if (ModemRecovery.chargingStatus != watchdog.status) {
+                android.util.Log.i("IrohADB", "Dock charging at $level%: ${watchdog.status}")
+                ModemRecovery.chargingStatus = watchdog.status
+            }
+        } catch (failure: Exception) {
+            ModemRecovery.chargingStatus = "Could not check charging: ${failure.message}"
+            android.util.Log.w("IrohADB", "Charging check failed", failure)
+        }
     }
 
     private fun checkUsbDock(now: Long, options: JSONObject) {
@@ -210,6 +254,7 @@ class ModemService : Service() {
 
     override fun onDestroy() {
         monitor?.cancel(false)
+        ModemRecovery.chargingStatus = ""
         getSystemService(TetheringManager::class.java).unregisterTetheringEventCallback(callback)
         wakeLock?.release()
         super.onDestroy()

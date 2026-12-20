@@ -131,6 +131,32 @@ device-protected settings are implemented, but a real reboot of the Ethernet
 service remains untested. Earlier ADB reboot results above do not establish
 Ethernet recovery after reboot.
 
+## USB dock charging recovery (2026-12-20 UTC)
+
+On a physical POCO F4 with LineageOS 23.2, Android recorded a missed
+charging cycle followed by a battery shutdown. The history showed the
+normal 70% cutoff and a fall through the usual 59% restart point to 0%.
+It did not identify which component failed to resume charging.
+
+The root helper rejected a healthy battery. A temporary test harness then
+called the same reset code with a simulated discharging status. The remaining
+readings and the USB PD controller came from the phone. The test left Android's
+battery state and charge limit alone.
+
+- USB input fell to zero. Android reported charging again in about two seconds.
+  The dock returned to its 9 V contract in about seven seconds.
+- The Ethernet adapter re-enumerated. Carrier returned in about nine seconds.
+  The original interface-bound ping lost 49 of 55 replies. A fresh Ethernet
+  ping succeeded. Hotspot and cellular pings each received all 55 replies.
+- The ARM64 release build was installed in place with recovery enabled.
+  Iroh ADB reconnected before unlock. Both foreground services were active,
+  the watchdog reported charging, and Ethernet and hotspot were tethered.
+  Fresh Ethernet, hotspot and cellular checks each received all five replies.
+
+The sustained discharge trigger, cooldown and outcome reporting were exercised
+in JVM tests. A repeat of the original charging failure and automatic boot from
+power-off remain untested.
+
 ## UI and automated checks
 
 - Android 35 x86_64 emulator using hardware-accelerated native Xorg: rendered

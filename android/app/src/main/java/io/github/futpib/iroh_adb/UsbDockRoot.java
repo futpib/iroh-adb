@@ -13,6 +13,13 @@ public final class UsbDockRoot {
     public static void main(String[] args) {
         try {
             if (android.os.Process.myUid() != 0) throw new IllegalStateException("USB dock recovery requires root");
+            if (args.length == 1 && args[0].equals("usb-charge-recover")) {
+                UsbCharging.reset(new File("/sys/class"));
+                System.out.println("USB PD reset requested");
+                return;
+            }
+            if (args.length != 1 || !args[0].equals("usb-dock-recover"))
+                throw new IllegalArgumentException("Unknown USB dock action");
             File[] devices = new File("/sys/bus/usb/devices").listFiles();
             if (devices != null) for (File device : devices) {
                 if (device.getName().matches("[0-9]+-[0-9]+(?:\\.[0-9]+)*")) {

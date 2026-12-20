@@ -147,6 +147,7 @@ void main() {
       'access': 'root',
       'disableEthernetGro': true,
       'recoverUsbDock': true,
+      'recoverCharging': true,
     });
     ((data['modem'] as Map)['shizuku'] as Map)['granted'] = true;
     data['rootAccess'] = {'status': 'granted'};
@@ -161,7 +162,58 @@ void main() {
     expect(saved.single['access'], 'shizuku');
     expect(saved.single['disableEthernetGro'], isFalse);
     expect(saved.single['recoverUsbDock'], isFalse);
+    expect(saved.single['recoverCharging'], isFalse);
     expect(calls, isNot(contains('checkRoot')));
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  for (final access in ['manual', 'shizuku', 'root']) {
+    testWidgets('charging recovery requires verified root ($access)', (
+      tester,
+    ) async {
+      (data['modem'] as Map)['access'] = access;
+      await open(tester);
+      final label = find.text('Recover USB dock charging');
+      await tester.scrollUntilVisible(label, 300);
+      final toggle = tester.widget<SwitchListTile>(
+        find.ancestor(of: label, matching: find.byType(SwitchListTile)),
+      );
+      expect(toggle.value, isFalse);
+      expect(toggle.onChanged, isNull);
+      expect(calls, isNot(contains('checkRoot')));
+      expect(saved, isEmpty);
+      await tester.pumpWidget(const SizedBox());
+    });
+  }
+
+  testWidgets('dock charging is independent and shows the latest result', (
+    tester,
+  ) async {
+    (data['modem'] as Map)['access'] = 'root';
+    data['rootAccess'] = {'status': 'granted'};
+    await open(tester);
+    final label = find.text('Recover USB dock charging');
+    await tester.scrollUntilVisible(label, 300);
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(saved.single['recoverCharging'], isTrue);
+    expect(saved.single['recoverUsbDock'], isNot(true));
+    expect(saved.single['disableEthernetGro'], isNot(true));
+    expect(saved.single['retryData'], isFalse);
+    (data['modem'] as Map).addAll(<String, dynamic>{
+      'chargingStatus': 'Monitoring battery.',
+      'chargingEvent': 'Charging resumed at 53%.',
+    });
+    data['rootAccess'] = {'status': 'unchecked'};
+    await tester.pump(const Duration(seconds: 2));
+    await tester.pumpAndSettle();
+    expect(
+      find.textContaining('Monitoring battery.\nCharging resumed'),
+      findsOneWidget,
+    );
+    await tester.tap(label);
+    await tester.pumpAndSettle();
+    expect(saved.last['recoverCharging'], isFalse);
     await tester.pumpWidget(const SizedBox());
   });
 

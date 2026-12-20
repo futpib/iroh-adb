@@ -315,6 +315,24 @@ It attempts at most one reset per boot; toggle the option off and on to retry.
 This can interrupt USB connections. **Start after reboot** must be enabled for
 unattended recovery; manual and Shizuku modes never run this workaround.
 
+**Modem access → Recover USB dock charging** is off by default. With root
+and automatic Ethernet or Hotspot recovery enabled, the service watches for
+at least two minutes of discharge below 55%. The level must also fall during
+that interval, except at 1%. The service rechecks the battery and USB roles
+before requesting a USB Power Delivery hard reset. This can briefly disconnect
+Ethernet and other USB devices. Attempts are at least 15 minutes apart.
+Modem access shows the latest result, including whether Android reported
+charging again within two minutes.
+
+This requires a single compatible `/sys/class/usbpd` controller, an attached
+PD source and the USB host data role. Missing controls, suspended charging,
+moisture, an unhealthy battery or a battery temperature outside 10–40 °C
+prevent a reset. The app leaves charge limits and thermal protection in place.
+It cannot restore lost mains power or run while Android is off. On devices
+that implement [off-mode charging](https://source.android.com/docs/core/architecture/bootloader/fastbootd#off-mode-charging),
+booting when power returns is a separate bootloader setting that requires
+direct fastboot access.
+
 **Start after reboot** resumes enabled services using device-protected settings.
 Non-root Shizuku must be restarted separately. Package updates resume enabled
 services regardless of the boot option. Keep the battery-optimization exemption
@@ -386,6 +404,7 @@ cargo clippy --workspace --all-targets -- -D warnings
 cargo fmt --all --check
 flutter analyze
 flutter test
+(cd android && ./gradlew :app:testDebugUnitTest -Ptarget-platform=android-arm64)
 shellcheck scripts/*.sh
 ```
 

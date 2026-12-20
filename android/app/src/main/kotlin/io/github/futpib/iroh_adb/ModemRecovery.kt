@@ -31,6 +31,7 @@ object ModemRecovery {
     @Volatile var groError = ""
     @Volatile var dockStatus = ""
     @Volatile var dockError = ""
+    @Volatile var chargingStatus = ""
     fun enabled(context: Context, mode: String) = AppState.prefs(context).getBoolean(mode, false)
     fun enabled(context: Context) = enabled(context, "ethernet") || enabled(context, "hotspot")
     fun output(mode: String) = if (mode == "ethernet") ethernet else hotspot
@@ -49,21 +50,26 @@ object ModemRecovery {
             .put("retryData", prefs.getBoolean("modemRetryData", false))
             .put("disableEthernetGro", prefs.getBoolean("modemDisableEthernetGro", false))
             .put("recoverUsbDock", prefs.getBoolean("modemRecoverUsbDock", false))
+            .put("recoverCharging", prefs.getBoolean("modemRecoverCharging", false))
     }
 
     fun saveOptions(context: Context, value: JSONObject) {
         val access = value.getString("access")
         require(access in setOf("manual", "root", "shizuku"))
-        val previous = options(context).getString("access")
+        val previous = options(context)
         val disableGro = access == "root" && value.optBoolean("disableEthernetGro", false)
         val recoverDock = access == "root" && value.optBoolean("recoverUsbDock", false)
-        if (recoverDock && !options(context).getBoolean("recoverUsbDock")) {
+        val recoverCharging = access == "root" && value.optBoolean("recoverCharging", false)
+        if (recoverCharging && !previous.getBoolean("recoverCharging")) {
+            check(RootAccess.status == "granted") { "Verify root access before enabling charging recovery" }
+        }
+        if (recoverDock && !previous.getBoolean("recoverUsbDock")) {
             check(RootAccess.status == "granted") { "Verify root access before enabling USB dock recovery" }
         }
-        if (disableGro && !options(context).getBoolean("disableEthernetGro")) {
+        if (disableGro && !previous.getBoolean("disableEthernetGro")) {
             check(RootAccess.status == "granted") { "Verify root access before enabling the Ethernet GRO workaround" }
         }
-        if (access != previous && enabled(context)) {
+        if (access != previous.getString("access") && enabled(context)) {
             require(access != "manual") { "Switch off automatic Ethernet and Hotspot recovery before choosing manual control" }
             if (access == "shizuku") check(ShizukuAccess.snapshot(context).getBoolean("granted")) { "Allow Shizuku access before switching an active modem" }
             if (access == "root") check(RootAccess.status == "granted") { "Verify root access before switching an active modem" }
@@ -73,11 +79,13 @@ object ModemRecovery {
             .putBoolean("modemEnableData", value.getBoolean("enableData"))
             .putBoolean("modemRetryData", value.getBoolean("retryData"))
             .putBoolean("modemDisableEthernetGro", disableGro)
+            .putBoolean("modemRecoverCharging", recoverCharging)
             .putBoolean("modemRecoverUsbDock", recoverDock).apply {
                 if (!recoverDock) remove("usbDockAttemptBoot")
             }.commit())
         if (!disableGro) { groInterfaces = emptyList(); groError = "" }
         if (!recoverDock) { dockStatus = ""; dockError = "" }
+        if (!recoverCharging) chargingStatus = ""
     }
 
     @Synchronized fun hotspotConfig(context: Context): JSONObject {
@@ -113,6 +121,8 @@ object ModemRecovery {
         return options(context).put("mobile", mobile).put("upstream", upstream).put("error", mobileError).put("recoveries", mobileRecoveries)
             .put("groInterfaces", JSONArray(groInterfaces)).put("groError", groError)
             .put("dockStatus", dockStatus).put("dockError", dockError)
+            .put("chargingStatus", if (enabled(context)) chargingStatus else "")
+            .put("chargingEvent", AppState.prefs(context).getString("chargingEvent", ""))
             .put("shizuku", ShizukuAccess.snapshot(context))
             .put("powered", (battery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0) != 0)
             .put("battery", battery?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1)
