@@ -253,7 +253,7 @@ class _ModemAccessPageState extends State<ModemAccessPage>
           SwitchListTile(
             title: const Text('Recover USB dock charging'),
             subtitle: const Text(
-              'With Ethernet or Hotspot enabled, retry USB Power Delivery if the battery keeps draining below 55%. Requires root and a compatible dock. Can briefly disconnect Ethernet and other USB devices.',
+              'If the battery keeps draining below 55% while sharing, ask the dock to power the phone again. USB may briefly reconnect, interrupting Ethernet. Requires root and a compatible USB Power Delivery dock.',
             ),
             value: modem['recoverCharging'] == true,
             onChanged: canToggleRootOption('recoverCharging')
@@ -276,7 +276,7 @@ class _ModemAccessPageState extends State<ModemAccessPage>
           SwitchListTile(
             title: const Text('Recover USB dock after reboot'),
             subtitle: const Text(
-              'Optional root workaround for docks that boot into charging-only mode. Tries one USB role reset per boot when no USB devices are detected, then restores automatic negotiation. Can interrupt a USB connection.',
+              'For docks that boot into charging-only mode, request the USB host data role once per boot without switching power. Requires root and a compatible dock. Can interrupt USB data.',
             ),
             value: modem['recoverUsbDock'] == true,
             onChanged: canToggleRootOption('recoverUsbDock')

@@ -3,7 +3,11 @@ package io.github.futpib.iroh_adb
 internal class ChargingWatchdog(retryAt: Long = 0L) {
     private var since = 0L
     private var startLevel = -1
-    private var pendingSince: Long? = null
+    private var lastCharge = 0
+    private var losingCharge = false
+    private data class Attempt(val time: Long, val action: String)
+    private var pending: Attempt? = null
+    val awaitingCharge get() = pending != null
     var nextAttempt = retryAt
         private set
     var status = ""
@@ -11,19 +15,23 @@ internal class ChargingWatchdog(retryAt: Long = 0L) {
 
     fun sample(
         now: Long, level: Int, draining: Boolean, charging: Boolean,
-        record: (String) -> Unit, reset: () -> Unit
+        record: (String) -> Unit, chargeCounter: Int = 0, reset: () -> String
     ) {
-        val pending = pendingSince
-        if (pending != null) {
-            if (charging && level in 1..100) {
-                record("Charging resumed at $level% after the USB PD reset.")
-            } else if (now - pending >= 120_000) {
-                record("Charging did not resume within two minutes of the USB PD reset.")
+        // A stalled USB controller can report Charging while stored charge falls.
+        val measured = chargeCounter > 0 && lastCharge > 0
+        val gaining = measured && chargeCounter > lastCharge
+        losingCharge = charging && measured && !gaining && (losingCharge || chargeCounter < lastCharge)
+        lastCharge = chargeCounter
+        pending?.let { attempt ->
+            if (charging && level in 1..100 && (!measured || gaining)) {
+                record("Charging resumed at $level% after the ${attempt.action}.")
+            } else if (now - attempt.time >= 120_000) {
+                record("Charging did not resume within two minutes of the ${attempt.action}.")
             } else return
-            pendingSince = null
+            pending = null
         }
 
-        if (!draining || level !in 1 until UsbCharging.THRESHOLD) {
+        if ((!draining && !losingCharge) || level !in 1 until UsbCharging.THRESHOLD) {
             startLevel = -1
             status = when {
                 level !in 0..100 -> "Battery level unavailable."
@@ -45,13 +53,13 @@ internal class ChargingWatchdog(retryAt: Long = 0L) {
         nextAttempt = now + 900_000
         startLevel = -1
         try {
-            reset()
-            pendingSince = now
+            val action = reset()
+            pending = Attempt(now, action)
             status = "Waiting for charging to resume."
-            record("USB PD reset requested at $level%.")
+            record("$action requested at $level%.")
         } catch (failure: Exception) {
             status = "Charging recovery needs attention."
-            record("At $level%: ${failure.message?.trim() ?: "USB PD reset failed"}")
+            record("At $level%: ${failure.message?.trim() ?: "USB charging recovery failed"}")
         }
     }
 }

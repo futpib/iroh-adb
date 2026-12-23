@@ -157,6 +157,41 @@ The sustained discharge trigger, cooldown and outcome reporting were exercised
 in JVM tests. A repeat of the original charging failure and automatic boot from
 power-off remain untested.
 
+## USB power reversal on the physical phone (2026-12-23)
+
+The POCO F4 reached its 70% limit. The previous kernel log showed a USB
+undervoltage interrupt, a detach and a new connection with the dock as the
+power sink. The phone continued supplying power through its usual recharge
+threshold. The previous watchdog recorded a skipped reset at 1% because the
+phone was the source. Android recorded a battery shutdown at 0%. These logs
+do not identify the cause of the voltage drop.
+
+- A supervised test at 25% briefly made the phone supply power. It returned
+  to the sink role within seconds, before the two-minute watchdog trigger.
+  The older boot workaround also attempted a role change during reconnection.
+  Ethernet disappeared and the USB driver remained in a data-role swap.
+  Android reported charging with a 100 mA input limit while the battery
+  fell to 23%. All 13 hotspot pings and 8 of 11 mobile pings succeeded
+  during the initial test.
+- A manual shell reboot at 23% stalled during restart. The phone was moved
+  to a direct charger. Android subsequently reported the shell reboot and
+  resumed charging from 22%. The app does not initiate reboots.
+- The updated root helper skipped the live power-only charger. A temporary
+  harness on the same phone used real port identity and battery safety
+  readings, with simulated roles and writes to private files. It exercised
+  a successful power swap, a refused swap followed by a sink reconnect and
+  restoration of automatic negotiation, a 100 mA reset and a data-only boot
+  request. The two-minute trigger and charge counter checks ran in JVM tests.
+- The ARM64 build with version code 9 was installed over Iroh. All 50
+  phone-to-hotspot-client pings succeeded across the update. The installed
+  APK matched the local SHA-256 digest and both foreground services resumed.
+  Four HTTPS requests over mobile data succeeded. The 70% charge limit
+  remained enabled and both the battery percentage and stored charge rose
+  on the direct charger.
+
+Automatic recovery from a sustained reversal, Ethernet on the revised boot
+path and a cold start on charger insertion remain unverified on the dock.
+
 ## UI and automated checks
 
 - Android 35 x86_64 emulator using hardware-accelerated native Xorg: rendered

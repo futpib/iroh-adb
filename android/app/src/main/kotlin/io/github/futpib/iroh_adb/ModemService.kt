@@ -167,16 +167,19 @@ class ModemService : Service() {
             val state = battery?.getIntExtra(BatteryManager.EXTRA_STATUS, -1)
             val draining = state == BatteryManager.BATTERY_STATUS_DISCHARGING || state == BatteryManager.BATTERY_STATUS_NOT_CHARGING
             val charging = state == BatteryManager.BATTERY_STATUS_CHARGING || state == BatteryManager.BATTERY_STATUS_FULL
+            val counter = getSystemService(BatteryManager::class.java).getIntProperty(BatteryManager.BATTERY_PROPERTY_CHARGE_COUNTER)
             watchdog.sample(now, level, draining, charging, { event ->
                 android.util.Log.i("IrohADB", event)
                 val time = java.time.LocalDateTime.now().withNano(0).toString().replace('T', ' ')
                 prefs.edit().putString("chargingEvent", "$time · $event").apply()
-            }) {
+            }, counter) {
                 val boot = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT)
                 check(prefs.edit().putInt("chargingAttemptBoot", boot).putLong("chargingRetryAt", watchdog.nextAttempt).commit()) {
-                    "Could not save the USB PD reset cooldown"
+                    "Could not save the charging recovery cooldown"
                 }
-                ModemCommands.run(applicationInfo.sourceDir, "usb-charge-recover", "", true)
+                val action = if (charging) "usb-charge-weak" else "usb-charge-recover"
+                ModemCommands.run(applicationInfo.sourceDir, action, "", true)
+                    .trim().lineSequence().last()
             }
             if (ModemRecovery.chargingStatus != watchdog.status) {
                 android.util.Log.i("IrohADB", "Dock charging at $level%: ${watchdog.status}")
@@ -193,9 +196,10 @@ class ModemService : Service() {
         if (ModemRecovery.ethernet.tethered.isNotEmpty()) {
             ModemRecovery.dockStatus = "Ethernet adapter connected"
             ModemRecovery.dockError = ""
+            nextDockAttempt = maxOf(nextDockAttempt, now + 45_000)
             return
         }
-        if (now < 30_000 || now < nextDockAttempt) return
+        if (now < 30_000 || now < nextDockAttempt || chargingWatchdog?.awaitingCharge == true) return
         nextDockAttempt = now + 60_000
         try {
             val boot = android.provider.Settings.Global.getInt(contentResolver, android.provider.Settings.Global.BOOT_COUNT, -1)

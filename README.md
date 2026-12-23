@@ -308,26 +308,42 @@ rebooting restores its driver default.
 **Modem access → Recover USB dock after reboot** is a separate, opt-in root
 workaround for USB-C docks that remain in charging/device mode after boot. With
 automatic Ethernet recovery enabled, it waits at least 30 seconds after boot,
-checks that no USB peripherals are already enumerated, and requests the host role
-on a connected dual-role Type-C port. It restores automatic role negotiation after
-two seconds, with a separate eight-second fallback if the helper is interrupted.
-It attempts at most one reset per boot; toggle the option off and on to retry.
-This can interrupt USB connections. **Start after reboot** must be enabled for
-unattended recovery; manual and Shizuku modes never run this workaround.
+checks that no USB peripherals are already enumerated and that the phone has no
+active USB data connection to a computer, then requests the USB host data role.
+It leaves the power role alone. On phones with a USB PD controller it waits
+for an explicit contract with a data-capable power supply. It also waits through
+brief Ethernet interruptions and pending charging recovery.
+
+This can interrupt USB data. The service attempts one role change per boot.
+Toggle the option off and on to retry. Enable **Start after reboot** for
+unattended recovery. Manual and Shizuku modes never run this workaround.
 
 **Modem access → Recover USB dock charging** is off by default. With root
 and automatic Ethernet or Hotspot recovery enabled, the service watches for
 at least two minutes of discharge below 55%. The level must also fall during
-that interval, except at 1%. The service rechecks the battery and USB roles
-before requesting a USB Power Delivery hard reset. This can briefly disconnect
-Ethernet and other USB devices. Attempts are at least 15 minutes apart.
-Modem access shows the latest result, including whether Android reported
-charging again within two minutes.
+that interval, except at 1%. Recovery depends on which way power is flowing.
 
-This requires a single compatible `/sys/class/usbpd` controller, an attached
-PD source and the USB host data role. Missing controls, suspended charging,
-moisture, an unhealthy battery or a battery temperature outside 10–40 °C
-prevent a reset. The app leaves charge limits and thermal protection in place.
+- If the phone is supplying power to the dock, it requests a power role swap
+  that keeps USB data connected. If the dock refuses and the phone is still
+  supplying power, the service rechecks the battery and port, then reconnects
+  USB in the receiving role. It restores automatic negotiation after two seconds,
+  with an independent eight-second fallback if the helper is interrupted.
+- If the phone is already receiving power, it requests a USB Power Delivery
+  hard reset. Some controllers report charging while the battery drains.
+  In that case the service also requires falling stored charge and a live
+  USB input limit of 100 mA or less.
+
+The reconnect and hard reset can briefly interrupt Ethernet and other USB
+devices. Attempts are at least 15 minutes apart. Modem access shows the latest
+action and whether charging resumed within two minutes. When the battery
+charge counter is available, it must increase to confirm recovery.
+
+Recovery requires one compatible `/sys/class/usbpd` controller and the USB host
+data role. Power role changes also require a matching dual-role USB-C port and
+a connected PD partner or a USB hub with an Ethernet adapter. Missing controls,
+suspended charging, moisture, an unhealthy battery or a battery temperature
+outside 10–40 °C prevent a reset. The app leaves charge limits and thermal
+protection in place.
 It cannot restore lost mains power or run while Android is off. On devices
 that implement [off-mode charging](https://source.android.com/docs/core/architecture/bootloader/fastbootd#off-mode-charging),
 booting when power returns is a separate bootloader setting that requires
