@@ -426,8 +426,13 @@ shellcheck scripts/*.sh
 
 For an x86_64 Android build, set `IROH_ADB_ABIS=x86_64` and select
 `--target-platform android-x64`. Native artifacts and APKs are not committed.
-Local APKs use development signing unless the release signing environment
-variables described below are supplied.
+Debug, profile, and locally signed development APKs install as **Iroh ADB Dev**
+(`io.github.futpib.iroh_adb.dev`). Only release builds with `KEYSTORE_PATH` set
+use **Iroh ADB** (`io.github.futpib.iroh_adb`), the GitHub release package.
+The two apps have independent device IDs, trusted computers, and remote access
+controls. Stopping one leaves the other running. An older development install
+using the unsuffixed package keeps its existing data and signing requirements.
+The new development app starts with a fresh identity.
 
 The APK build script uses the same automatic version calculation as CI and
 Iroh SSH Android's `YY.MM.DD.HH.MM+code` format (UTC). It reads published release

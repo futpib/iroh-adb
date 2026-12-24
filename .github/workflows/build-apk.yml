@@ -78,6 +78,9 @@ jobs:
         run: |
           "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose --print-certs \
             build/app/outputs/flutter-apk/app-release.apk
+          "$ANDROID_HOME/build-tools/36.0.0/aapt" dump badging \
+            build/app/outputs/flutter-apk/app-release.apk > "$RUNNER_TEMP/badging.txt"
+          grep -F "package: name='io.github.futpib.iroh_adb'" "$RUNNER_TEMP/badging.txt"
           python3 - <<'PY'
           import zipfile
 

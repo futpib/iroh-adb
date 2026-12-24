@@ -4,6 +4,8 @@ plugins {
     id("dev.flutter.flutter-gradle-plugin")
 }
 
+val releaseKeystore = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
+
 android {
     buildFeatures { aidl = true }
     namespace = "io.github.futpib.iroh_adb"
@@ -16,8 +18,8 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
         applicationId = "io.github.futpib.iroh_adb"
+        manifestPlaceholders["appLabel"] = "Iroh ADB"
         // You can update the following values to match your application needs.
         // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = 26
@@ -31,8 +33,7 @@ android {
     }
 
     signingConfigs {
-        val keystorePath = System.getenv("KEYSTORE_PATH")?.takeIf { it.isNotBlank() }
-        if (keystorePath != null) {
+        releaseKeystore?.let { keystorePath ->
             create("release") {
                 storeFile = file(keystorePath)
                 storePassword = System.getenv("KEYSTORE_PASSWORD")?.takeIf { it.isNotBlank() } ?: "android"
@@ -43,6 +44,12 @@ android {
     }
 
     buildTypes {
+        configureEach {
+            if (name != "release" || releaseKeystore == null) {
+                applicationIdSuffix = ".dev"
+                manifestPlaceholders["appLabel"] = "Iroh ADB Dev"
+            }
+        }
         release {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
             // Local builds keep development signing; published builds supply a stable key.
