@@ -6,6 +6,7 @@ import 'package:flutter/services.dart';
 import 'control.dart';
 import 'adb_authorization.dart';
 import 'modem.dart';
+import 'pairing.dart';
 import 'root_setup.dart';
 import 'ui.dart';
 
@@ -140,79 +141,13 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   }
 
   Future<void> addPeer() async {
-    var name = '';
-    var id = '';
-    final form = GlobalKey<FormState>();
     final value = await showDialog<Map<String, dynamic>>(
       context: context,
-      builder: (context) => AlertDialog(
-        title: const Text('Trust a computer'),
-        content: Form(
-          key: form,
-          child: SizedBox(
-            width: 400,
-            child: SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Text('On your computer, run:'),
-                  const SizedBox(height: 8),
-                  const SelectableText('iroh-adb identity', style: mono),
-                  const SizedBox(height: 20),
-                  TextFormField(
-                    onChanged: (value) => name = value,
-                    decoration: const InputDecoration(labelText: 'Name'),
-                    validator: (value) => value == null || value.trim().isEmpty
-                        ? 'Enter a name'
-                        : null,
-                  ),
-                  const SizedBox(height: 12),
-                  TextFormField(
-                    onChanged: (value) => id = value,
-                    minLines: 2,
-                    maxLines: 3,
-                    autocorrect: false,
-                    decoration: const InputDecoration(labelText: 'Computer ID'),
-                    validator: (value) {
-                      final key = value?.trim().toLowerCase() ?? '';
-                      if (!RegExp(r'^[0-9a-f]{64}$').hasMatch(key)) {
-                        return 'Enter the full 64-character ID';
-                      }
-                      if (peers.any((peer) => peer['id'] == key)) {
-                        return 'This computer is already trusted';
-                      }
-                      return null;
-                    },
-                  ),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'Only trusted computers can open this tunnel. Android also checks their ADB authorization.',
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(context),
-            child: const Text('Cancel'),
-          ),
-          FilledButton(
-            onPressed: () {
-              if (form.currentState!.validate()) {
-                Navigator.pop(context, {
-                  'name': name.trim(),
-                  'id': id.trim().toLowerCase(),
-                });
-              }
-            },
-            child: const Text('Trust'),
-          ),
-        ],
+      builder: (context) => TrustComputerDialog(
+        trustedIds: peers.map((peer) => peer['id'] as String).toSet(),
       ),
     );
-    if (value != null) {
+    if (mounted && value != null) {
       await save({
         'peers': [...peers, value],
       });
@@ -478,13 +413,22 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
               ),
               const SizedBox(height: 12),
               SelectableText(id, style: mono),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: () => copy(id),
-                  icon: const Icon(Icons.copy, size: 18),
-                  label: const Text('Copy ID'),
-                ),
+              Wrap(
+                spacing: 8,
+                children: [
+                  TextButton.icon(
+                    onPressed: id.isEmpty
+                        ? null
+                        : () => showDeviceQr(context, id),
+                    icon: const Icon(Icons.qr_code, size: 18),
+                    label: const Text('Show QR code'),
+                  ),
+                  TextButton.icon(
+                    onPressed: () => copy(id),
+                    icon: const Icon(Icons.copy, size: 18),
+                    label: const Text('Copy ID'),
+                  ),
+                ],
               ),
             ],
           ),

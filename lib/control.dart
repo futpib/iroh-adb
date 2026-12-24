@@ -10,6 +10,8 @@ class Control {
       jsonDecode(
         await channel.invokeMethod<String>('save', jsonEncode(value)) ?? '{}',
       );
+  Future<String?> scanComputerQr({required bool fromImage}) =>
+      channel.invokeMethod<String>('scanComputerQr', fromImage);
   Future<void> batterySettings() => channel.invokeMethod('batterySettings');
   Future<void> notificationSettings() =>
       channel.invokeMethod('notificationSettings');

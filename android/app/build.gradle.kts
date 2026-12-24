@@ -82,6 +82,8 @@ val verifierVersion = Regex("name = \"rustls-platform-verifier-android\"\\nversi
 dependencies {
     testImplementation("junit:junit:4.13.2")
     implementation("org.rustls:rustls-platform-verifier:$verifierVersion")
+    implementation("com.journeyapps:zxing-android-embedded:4.3.0")
+    implementation("com.google.zxing:core:3.5.3")
     implementation("dev.rikka.shizuku:api:13.1.5")
     implementation("dev.rikka.shizuku:provider:13.1.5")
 }

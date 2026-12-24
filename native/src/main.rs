@@ -1,6 +1,5 @@
 use anyhow::{Context, Result};
 use clap::{Parser, Subcommand};
-use iroh::EndpointId;
 use iroh_adb::{
     AdbProtocol, ClientTunnel, MAX_PEER_CONNECTIONS, endpoint, identity, loopback_address,
     parse_peers,
@@ -11,6 +10,8 @@ use std::{
     time::{Duration, Instant},
 };
 use tokio::{net::TcpListener, process::Command, task::JoinSet};
+
+mod qr;
 
 #[derive(Parser)]
 #[command(
@@ -27,12 +28,13 @@ struct Args {
 #[derive(Subcommand)]
 enum Action {
     /// Print this computer's persistent public ID; add it to the phone's trusted computers.
-    Identity,
+    Identity(qr::Identity),
     /// Check authenticated Iroh reachability independently of the phone's ADB listener.
-    Probe { device: EndpointId },
+    Probe(qr::Device),
     /// Keep a local ADB tunnel available and reconnect ADB after outages.
     Connect {
-        device: EndpointId,
+        #[command(flatten)]
+        target: qr::Device,
         #[arg(long, default_value = "127.0.0.1:5556")]
         listen: String,
         #[arg(long, default_value_t = 5037)]
@@ -67,19 +69,17 @@ async fn main() -> Result<()> {
             .join("iroh-adb")
     });
     let key = identity(&directory)?;
-    if matches!(args.command, Action::Identity) {
-        println!("{}", key.public());
-        return Ok(());
-    }
-    let endpoint = endpoint(key).await?;
     match args.command {
-        Action::Probe { device } => {
+        Action::Identity(options) => options.show(key.public())?,
+        Action::Probe(target) => {
+            let device = target.resolve()?;
+            let endpoint = endpoint(key).await?;
             iroh_adb::probe(&endpoint, device).await?;
             println!("Phone is reachable over Iroh and trusts this computer.");
             endpoint.close().await;
         }
         Action::Connect {
-            device,
+            target,
             listen,
             adb_server_port,
             no_auto_adb,
@@ -87,6 +87,8 @@ async fn main() -> Result<()> {
             usb_adb_port,
         } => {
             let address = loopback_address(&listen)?;
+            let device = target.resolve()?;
+            let endpoint = endpoint(key).await?;
             let listener = TcpListener::bind(address)
                 .await
                 .context("Could not open local ADB port")?;
@@ -128,12 +130,11 @@ async fn main() -> Result<()> {
         }
         Action::Serve { trust, adb_port } => {
             let protocol = AdbProtocol::new(parse_peers(&trust)?, adb_port)?;
-            let router = protocol.spawn(endpoint);
+            let router = protocol.spawn(endpoint(key).await?);
             println!("{}", router.endpoint().id());
             tokio::signal::ctrl_c().await?;
             router.shutdown().await?;
         }
-        Action::Identity => unreachable!(),
     }
     Ok(())
 }

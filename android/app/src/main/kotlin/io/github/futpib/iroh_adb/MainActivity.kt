@@ -10,11 +10,19 @@ import io.flutter.plugin.common.MethodChannel
 import org.json.JSONObject
 
 class MainActivity : FlutterActivity() {
+    private val computerQr = ComputerQr(this)
+
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (!computerQr.onResult(requestCode, resultCode, data)) super.onActivityResult(requestCode, resultCode, data)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         NativeBridge.initialize(this)
         MethodChannel(flutterEngine.dartExecutor.binaryMessenger, "io.github.futpib.iroh_adb/control").setMethodCallHandler { call, result ->
-            if (call.method == "adbAuthorization") {
+            if (call.method == "scanComputerQr") {
+                computerQr.start(call.arguments == true, result)
+            } else if (call.method == "adbAuthorization") {
                 AppState.worker.execute {
                     try {
                         val value = JSONObject(call.arguments as String)

@@ -52,10 +52,13 @@ Ensure `~/.local/bin` is in your `PATH` when using a source installation.
 ## Connect
 
 1. [Install the desktop companion](#desktop-installation).
-2. Run `iroh-adb identity` and add that public ID under **Trusted
-   computers** in the Android app.
+2. Run `iroh-adb identity` on the computer. In the app, open **Trusted
+   computers → + → Scan QR code** and point the camera at the terminal.
+   You can also paste the 64-character computer ID. Check the ID, give the
+   computer a name, and tap **Trust**.
 3. Enable network ADB on the phone, then select **Start remote access**.
-4. Copy the phone's connection command and run it on the computer:
+4. On the computer, run the connection command shown in the app,
+   or use the device QR code as described below.
 
    ```sh
    iroh-adb connect PHONE_DEVICE_ID
@@ -75,6 +78,25 @@ Each endpoint has a persistent key. The computer stores its key in
 stores its key in private device-protected storage so it is available before
 first unlock. Android backup is disabled. Treat those private keys as
 credentials; only share the public IDs displayed by the app and CLI.
+
+### QR codes
+
+- **Computer to Android.** `iroh-adb identity` shows the computer QR code in
+  a terminal and prints just the public ID when piped. Use `iroh-adb identity --qr`
+  to force QR output. To pair without camera access, run
+  `iroh-adb identity --qr-file computer.png`, transfer that file to the Android
+  device, and choose **Open QR image** in the same dialog.
+- **Android to computer.** Under **This device**, tap **Show QR code**. Run
+  `iroh-adb connect --qr` to scan it with a webcam, or
+  `iroh-adb connect --qr device.png` to read a screenshot. Both forms work
+  with `iroh-adb probe` too. Desktop scanning needs the optional ZBar tools
+  (`zbarcam` for the webcam and `zbarimg` for images).
+
+The codes contain only a role and public ID (`iroh-adb:computer:ID` or
+`iroh-adb:device:ID`). The app reads them locally and requests camera access
+only when you choose to scan. Scanning fills the ID field. Trust still requires
+confirmation, remote access has its own switch, and Android checks ADB
+authorization separately.
 
 ## Check and stop remote access
 
