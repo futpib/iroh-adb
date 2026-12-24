@@ -96,7 +96,7 @@ pub async fn endpoint(key: SecretKey) -> Result<Endpoint> {
 
 #[derive(Debug, Default)]
 pub struct Counters {
-    pub active: AtomicU64,
+    active: Mutex<HashMap<EndpointId, usize>>,
     pub accepted: AtomicU64,
     pub denied: AtomicU64,
     pub limited: AtomicU64,
@@ -166,16 +166,31 @@ impl AdbProtocol {
             return Ok(());
         };
         self.counters.accepted.fetch_add(1, Ordering::Relaxed);
-        self.counters.active.fetch_add(1, Ordering::Relaxed);
-        let _guard = ActiveGuard(self.counters.clone());
+        let _guard = self.counters.track(connection.remote_id());
         pump(tcp, send, recv).await
     }
 }
 
-struct ActiveGuard(Arc<Counters>);
-impl Drop for ActiveGuard {
+impl Counters {
+    fn track(&self, id: EndpointId) -> ActiveGuard<'_> {
+        *self.active.lock().unwrap().entry(id).or_default() += 1;
+        ActiveGuard(self, id)
+    }
+
+    pub fn active_peers(&self) -> HashMap<EndpointId, usize> {
+        self.active.lock().unwrap().clone()
+    }
+}
+
+struct ActiveGuard<'a>(&'a Counters, EndpointId);
+impl Drop for ActiveGuard<'_> {
     fn drop(&mut self) {
-        self.0.active.fetch_sub(1, Ordering::Relaxed);
+        let mut active = self.0.active.lock().unwrap();
+        let count = active.get_mut(&self.1).unwrap();
+        *count -= 1;
+        if *count == 0 {
+            active.remove(&self.1);
+        }
     }
 }
 
@@ -483,11 +498,21 @@ pub async fn request(value: Value) -> Result<Value> {
                     Ok(Ok(_))
                 );
                 let relays = server.router.endpoint().home_relay_status().get();
-                Ok(
-                    json!({"running":true,"adbReady":ready,"relayReady":relays.iter().any(|relay| relay.is_connected()),"deviceId":server.router.endpoint().id().to_string(),"active":server.counters.active.load(Ordering::Relaxed),"accepted":server.counters.accepted.load(Ordering::Relaxed),"denied":server.counters.denied.load(Ordering::Relaxed),"limited":server.counters.limited.load(Ordering::Relaxed),"transportError":server.counters.last_error.lock().unwrap().clone()}),
-                )
+                let peers = server.counters.active_peers();
+                Ok(json!({
+                    "running": true,
+                    "adbReady": ready,
+                    "relayReady": relays.iter().any(|relay| relay.is_connected()),
+                    "deviceId": server.router.endpoint().id().to_string(),
+                    "active": peers.values().sum::<usize>(),
+                    "activePeers": peers.keys().map(ToString::to_string).collect::<Vec<_>>(),
+                    "accepted": server.counters.accepted.load(Ordering::Relaxed),
+                    "denied": server.counters.denied.load(Ordering::Relaxed),
+                    "limited": server.counters.limited.load(Ordering::Relaxed),
+                    "transportError": server.counters.last_error.lock().unwrap().clone()
+                }))
             } else {
-                Ok(json!({"running":false,"adbReady":false,"active":0}))
+                Ok(json!({"running":false,"adbReady":false,"active":0,"activePeers":[]}))
             }
         }
         _ => bail!("Unknown method"),

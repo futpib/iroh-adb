@@ -5,7 +5,11 @@ use iroh::{
     endpoint::{Connection, ConnectionError, presets::Minimal},
 };
 use iroh_adb::{ALPN, AdbProtocol, ClientTunnel, MAX_PEER_CONNECTIONS, SETUP_TIMEOUT};
-use std::{collections::HashSet, sync::atomic::Ordering, time::Duration};
+use std::{
+    collections::{HashMap, HashSet},
+    sync::atomic::Ordering,
+    time::Duration,
+};
 use tokio::{
     io::{AsyncReadExt, AsyncWriteExt},
     net::{TcpListener, TcpStream},
@@ -60,20 +64,20 @@ async fn peer_limit_preserves_other_computers_and_releases_closed_tunnels() -> R
         }
         let excess = busy.connect(server.endpoint().addr(), ALPN).await?;
         assert_eq!(close_code(&excess).await?, 3);
-        assert_eq!(
-            protocol.counters.active.load(Ordering::Relaxed),
-            MAX_PEER_CONNECTIONS as u64
-        );
         ping(&healthy, &server).await?;
+        assert_eq!(
+            protocol.counters.active_peers(),
+            HashMap::from([(busy.id(), MAX_PEER_CONNECTIONS)])
+        );
         let (released, _, _) = held.pop().unwrap();
         released.close(0u32.into(), b"done");
-        while protocol.counters.active.load(Ordering::Relaxed) == MAX_PEER_CONNECTIONS as u64 {
+        while protocol.counters.active_peers()[&busy.id()] == MAX_PEER_CONNECTIONS {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         ping(&busy, &server).await?;
         assert!(protocol.counters.limited.load(Ordering::Relaxed) >= 1);
         server.shutdown().await?;
-        assert_eq!(protocol.counters.active.load(Ordering::Relaxed), 0);
+        assert!(protocol.counters.active_peers().is_empty());
         busy.close().await;
         healthy.close().await;
         Ok::<_, anyhow::Error>(())
@@ -160,11 +164,19 @@ async fn total_connection_limit_is_shared_across_trusted_computers() -> Result<(
             }
         }
         assert_eq!(held.len(), iroh_adb::MAX_CONNECTIONS);
+        assert_eq!(
+            protocol.counters.active_peers(),
+            clients[..4]
+                .iter()
+                .map(|client| (client.id(), MAX_PEER_CONNECTIONS))
+                .collect()
+        );
         let excess = clients[4].connect(server.endpoint().addr(), ALPN).await?;
         assert_eq!(close_code(&excess).await?, 3);
         let (released, _, _, _tcp) = held.pop().unwrap();
         released.close(0u32.into(), b"done");
-        while protocol.counters.active.load(Ordering::Relaxed) == iroh_adb::MAX_CONNECTIONS as u64 {
+        while protocol.counters.active_peers().values().sum::<usize>() == iroh_adb::MAX_CONNECTIONS
+        {
             tokio::time::sleep(Duration::from_millis(10)).await;
         }
         ping(&clients[4], &server).await?;

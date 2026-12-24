@@ -580,9 +580,7 @@ class _ModemPageState extends State<ModemPage> with WidgetsBindingObserver {
                   value: data['boot'] == true,
                   onChanged: busy
                       ? null
-                      : (value) => perform(
-                          () => control.save({...data, 'boot': value}),
-                        ),
+                      : (value) => perform(() => control.save({'boot': value})),
                 ),
                 ListTile(
                   title: const Text('Background operation'),

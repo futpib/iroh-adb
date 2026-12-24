@@ -36,6 +36,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   String? error;
   Timer? timer;
   bool busy = false;
+  bool? pendingAccess;
   bool polling = false;
   bool rootPageOpen = false;
 
@@ -63,6 +64,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
 
   Future<void> refresh({bool checkAccess = false}) async {
     if (polling || busy) return;
+    final before = state;
     polling = true;
     try {
       var value = await control.snapshot();
@@ -75,13 +77,13 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
                       (value['hotspot'] as Map?)?['enabled'] == true)))) {
         value = await control.checkRoot();
       }
-      if (mounted) {
+      if (mounted && !busy && identical(state, before)) {
         setState(() {
           state = value;
         });
       }
     } catch (failure) {
-      if (mounted) {
+      if (mounted && !busy && identical(state, before)) {
         setState(() {
           error = failure.toString();
         });
@@ -95,10 +97,11 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     if (state == null || busy) return;
     setState(() {
       busy = true;
+      pendingAccess = changes['enabled'] as bool?;
       error = null;
     });
     try {
-      final value = await control.save({...state!, ...changes});
+      final value = await control.save(changes);
       if (mounted) {
         setState(() {
           state = value;
@@ -116,6 +119,7 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       if (mounted) {
         setState(() {
           busy = false;
+          pendingAccess = null;
         });
       }
     }
@@ -295,9 +299,27 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
   @override
   Widget build(BuildContext context) {
     final data = state;
+    final enabled = data?['enabled'] == true;
     return Scaffold(
+      bottomNavigationBar: data == null
+          ? null
+          : SafeArea(
+              minimum: const EdgeInsets.fromLTRB(20, 8, 20, 12),
+              child: FilledButton.icon(
+                onPressed: busy || (!enabled && peers.isEmpty)
+                    ? null
+                    : () => save({'enabled': !enabled}),
+                icon: Icon(enabled ? Icons.stop : Icons.play_arrow),
+                label: Text(switch (pendingAccess) {
+                  false => 'Stopping remote access…',
+                  true => 'Starting remote access…',
+                  null =>
+                    enabled ? 'Stop remote access' : 'Start remote access',
+                }),
+              ),
+            ),
       appBar: AppBar(
-        title: const Text('Iroh ADB'),
+        title: Text(data?['appName'] as String? ?? 'Iroh ADB'),
         actions: [
           IconButton(
             onPressed: refresh,
@@ -332,19 +354,37 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
     final connected = data['relayReady'] == true;
     final rootAccess = data['rootAccess'] as Map? ?? {};
     final id = data['deviceId'] as String? ?? '';
-    final message = !enabled
-        ? 'Remote access is off'
+    final active = data['active'] as int? ?? 0;
+    final activeIds = (data['activePeers'] as List? ?? []).toSet();
+    final names = peers
+        .where((peer) => activeIds.contains(peer['id']))
+        .map((peer) => peer['name'])
+        .join(', ');
+    final network = data['network'] ?? 'Offline';
+    final colors = Theme.of(context).colorScheme;
+    final title = switch (pendingAccess) {
+      false => 'Stopping remote access…',
+      true => 'Starting remote access…',
+      null => enabled ? 'Remote access is on' : 'Remote access is off',
+    };
+    final detail = !enabled
+        ? peers.isEmpty
+              ? 'Add a trusted computer to get started.'
+              : 'This app is closed to remote connections.'
+        : active > 0
+        ? '$active active ADB ${active == 1 ? 'tunnel' : 'tunnels'} · $network'
         : !running
-        ? 'Starting remote access'
-        : data['network'] == 'Offline'
+        ? 'Starting Iroh…'
+        : network == 'Offline'
         ? 'Waiting for a network'
         : !ready
-        ? 'Waiting for ADB'
+        ? 'Waiting for ADB on port ${data['port']}'
         : !connected
-        ? 'Connecting to Iroh'
-        : 'Ready for connections';
+        ? 'Connecting to Iroh · $network'
+        : 'Ready for trusted computers · $network';
     return [
       Card(
+        color: enabled ? colors.tertiaryContainer : null,
         child: Padding(
           padding: const EdgeInsets.all(20),
           child: Column(
@@ -353,42 +393,49 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
               Row(
                 children: [
                   Icon(
-                    ready && connected
-                        ? Icons.cloud_done_outlined
-                        : Icons.cloud_outlined,
+                    enabled
+                        ? Icons.screen_share_outlined
+                        : Icons.stop_screen_share_outlined,
                     size: 28,
                   ),
                   const SizedBox(width: 12),
                   Expanded(
-                    child: Text(
-                      message,
-                      style: Theme.of(context).textTheme.titleLarge,
+                    child: Semantics(
+                      liveRegion: true,
+                      child: Text(
+                        title,
+                        style: Theme.of(context).textTheme.titleLarge,
+                      ),
                     ),
                   ),
                 ],
               ),
               const SizedBox(height: 12),
+              if (pendingAccess == null) ...[
+                Text(detail, style: Theme.of(context).textTheme.titleMedium),
+                if (enabled && names.isNotEmpty)
+                  Text('Connected via Iroh · $names'),
+                const SizedBox(height: 8),
+              ],
               Text(
-                '${data['network'] ?? 'Offline'} · ${data['active'] ?? 0} active connections',
+                enabled
+                    ? 'Trusted computers with ADB approval can control this device. Stop closes this app’s tunnels only.'
+                    : 'USB and network ADB have separate controls.',
               ),
-              const SizedBox(height: 16),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton.icon(
-                  onPressed: busy || (!enabled && peers.isEmpty)
-                      ? null
-                      : () => save({'enabled': !enabled}),
-                  icon: Icon(enabled ? Icons.stop : Icons.play_arrow),
-                  label: Text(
-                    enabled ? 'Stop remote access' : 'Start remote access',
-                  ),
+              if (enabled && data['notificationsEnabled'] == false) ...[
+                const SizedBox(height: 8),
+                const Text('Android is hiding the remote access notification.'),
+                TextButton(
+                  onPressed: () async {
+                    try {
+                      await control.notificationSettings();
+                    } on PlatformException catch (failure) {
+                      if (mounted) setState(() => error = failure.message);
+                    }
+                  },
+                  child: const Text('Open notification settings'),
                 ),
-              ),
-              if (peers.isEmpty)
-                const Padding(
-                  padding: EdgeInsets.only(top: 12),
-                  child: Text('Add a trusted computer to get started.'),
-                ),
+              ],
             ],
           ),
         ),
@@ -462,7 +509,14 @@ class _DevicePageState extends State<DevicePage> with WidgetsBindingObserver {
       for (final peer in peers)
         Card(
           child: ListTile(
-            leading: const Icon(Icons.computer),
+            leading: Icon(
+              activeIds.contains(peer['id'])
+                  ? Icons.screen_share_outlined
+                  : Icons.computer,
+              semanticLabel: activeIds.contains(peer['id'])
+                  ? 'Connected via Iroh'
+                  : null,
+            ),
             title: Text(peer['name']),
             onTap: busy
                 ? null

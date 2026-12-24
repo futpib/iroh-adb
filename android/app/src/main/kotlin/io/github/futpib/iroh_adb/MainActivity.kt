@@ -83,11 +83,23 @@ class MainActivity : FlutterActivity() {
             } else if (call.method == "batterySettings") {
                 startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS, Uri.parse("package:$packageName")))
                 result.success(null)
+            } else if (call.method == "notificationSettings") {
+                val notifications = getSystemService(android.app.NotificationManager::class.java)
+                val settings = if (notifications.areNotificationsEnabled()) {
+                    Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).putExtra(Settings.EXTRA_CHANNEL_ID, "tunnel")
+                } else Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                settings.putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                try {
+                    startActivity(settings)
+                    result.success(null)
+                } catch (error: android.content.ActivityNotFoundException) {
+                    result.error("settings", "Allow notifications for Iroh ADB in Android settings.", null)
+                }
             } else if (call.method == "developerSettings") {
                 startActivity(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS))
                 result.success(null)
             } else {
-                if (call.method == "save" && Build.VERSION.SDK_INT >= 33) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
+                if (call.method == "save" && Build.VERSION.SDK_INT >= 33 && JSONObject(call.arguments as String).optBoolean("enabled")) requestPermissions(arrayOf("android.permission.POST_NOTIFICATIONS"), 1)
                 AppState.worker.execute {
                     try {
                         when (call.method) {

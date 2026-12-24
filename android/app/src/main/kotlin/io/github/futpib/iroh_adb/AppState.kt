@@ -1,5 +1,6 @@
 package io.github.futpib.iroh_adb
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.Intent
 import android.net.ConnectivityManager
@@ -28,7 +29,9 @@ object AppState {
             .put("peers", JSONArray(prefs.getString("peers", "[]")))
     }
 
-    fun save(context: Context, value: JSONObject) {
+    fun save(context: Context, changes: JSONObject) {
+        val value = config(context)
+        for (key in changes.keys()) value.put(key, changes.get(key))
         val peers = value.getJSONArray("peers")
         for (index in 0 until peers.length()) {
             val peer = peers.getJSONObject(index)
@@ -44,6 +47,7 @@ object AppState {
             .putBoolean("boot", value.getBoolean("boot")).putBoolean("root", value.getBoolean("root"))
             .putInt("port", port).putString("peers", peers.toString()).commit()) { "Could not save configuration" }
         error = ""
+        if (changes.has("boot") && changes.length() == 1) return
         if (value.getBoolean("enabled")) {
             context.startForegroundService(Intent(context, TunnelService::class.java).setAction("reload"))
         } else {
@@ -57,6 +61,7 @@ object AppState {
         val result = config(context)
         val identity = NativeBridge.call(JSONObject().put("method", "identity").put("directory", storage(context).filesDir.absolutePath))
         result.put("deviceId", identity.getString("deviceId"))
+        result.put("appName", context.applicationInfo.loadLabel(context.packageManager).toString())
         val native = NativeBridge.call("status")
         for (key in native.keys()) result.put(key, native.get(key))
         val cm = context.getSystemService(ConnectivityManager::class.java)
@@ -70,6 +75,9 @@ object AppState {
             else -> "Connected"
         }
         result.put("network", network).put("networkChanges", networkChanges)
+        val notifications = context.getSystemService(NotificationManager::class.java)
+        result.put("notificationsEnabled", notifications.areNotificationsEnabled() &&
+            notifications.getNotificationChannel("tunnel")?.importance != NotificationManager.IMPORTANCE_NONE)
         result.put("error", error)
         result.put("rootAccess", RootAccess.snapshot(context))
         result.put("adbAuthorizations", AdbAuthorizations.snapshot(context))

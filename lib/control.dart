@@ -11,6 +11,8 @@ class Control {
         await channel.invokeMethod<String>('save', jsonEncode(value)) ?? '{}',
       );
   Future<void> batterySettings() => channel.invokeMethod('batterySettings');
+  Future<void> notificationSettings() =>
+      channel.invokeMethod('notificationSettings');
   Future<void> developerSettings() => channel.invokeMethod('developerSettings');
   Future<Map<String, dynamic>> adbAuthorization(
     String action,

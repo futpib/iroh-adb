@@ -41,8 +41,11 @@ class TunnelService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == "stop") {
-            AppState.prefs(this).edit().putBoolean("enabled", false).commit()
-            stopSelf()
+            AppState.worker.execute {
+                try {
+                    AppState.save(this, org.json.JSONObject().put("enabled", false))
+                } catch (error: Exception) { AppState.reportError(error) }
+            }
             return START_NOT_STICKY
         }
         AppState.worker.execute {
@@ -67,12 +70,15 @@ class TunnelService : Service() {
                 rootRetryAt = SystemClock.elapsedRealtime() + 60_000
                 RootAccess.worker.execute { RootAccess.restore(this, state.getInt("port")) }
             }
+            val active = state.optInt("active")
             val text = when {
+                active == 1 -> "1 active ADB tunnel"
+                active > 1 -> "$active active ADB tunnels"
                 state.getString("network") == "Offline" -> "Waiting for a network"
                 !state.optBoolean("adbReady") && state.optBoolean("root") && RootAccess.status == "denied" -> "Allow root access to restore ADB"
                 !state.optBoolean("adbReady") -> "Waiting for ADB"
                 !state.optBoolean("relayReady") -> "Connecting through ${state.getString("network")}"
-                else -> "Available through ${state.getString("network")}"
+                else -> "Trusted computers can connect via Iroh"
             }
             getSystemService(NotificationManager::class.java).notify(1, notification(text))
         } catch (error: Exception) { AppState.reportError(error) }
@@ -82,8 +88,13 @@ class TunnelService : Service() {
         val open = PendingIntent.getActivity(this, 0, Intent(this, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE)
         val stop = PendingIntent.getService(this, 1, Intent(this, TunnelService::class.java).setAction("stop"), PendingIntent.FLAG_IMMUTABLE)
         return Notification.Builder(this, "tunnel").setSmallIcon(android.R.drawable.stat_sys_upload_done)
-            .setContentTitle("Iroh ADB").setContentText(text).setContentIntent(open).setOngoing(true)
-            .addAction(Notification.Action.Builder(null, "Stop", stop).build()).build()
+            .setContentTitle("${applicationInfo.loadLabel(packageManager)} · Remote access on")
+            .setContentText(text).setContentIntent(open)
+            .setOngoing(true).setOnlyAlertOnce(true)
+            .apply {
+                if (Build.VERSION.SDK_INT >= 31) setForegroundServiceBehavior(Notification.FOREGROUND_SERVICE_IMMEDIATE)
+            }
+            .addAction(Notification.Action.Builder(null, "Stop remote access", stop).build()).build()
     }
 
     override fun onDestroy() {

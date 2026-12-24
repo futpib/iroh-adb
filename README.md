@@ -76,6 +76,19 @@ stores its key in private device-protected storage so it is available before
 first unlock. Android backup is disabled. Treat those private keys as
 credentials; only share the public IDs displayed by the app and CLI.
 
+## Check and stop remote access
+
+The main screen shows whether remote access is on, whether ADB is ready,
+and which trusted computers have an open tunnel. A single computer can hold
+several tunnels. A tunnel means the computer reached the device’s ADB listener.
+Android still checks its ADB authorization. Probes do not count as tunnels.
+
+Use **Stop remote access** at the bottom of the main screen or in the Android
+notification. The button stays visible as you scroll. Stopping closes this
+app’s tunnels and keeps them off until you select **Start remote access**.
+It leaves USB debugging, direct network ADB, and other installed builds alone.
+Allow notifications to see the access indicator outside the app.
+
 ## ADB setup and reboot behavior
 
 The app runs without root. Enable Android's network ADB through an already
